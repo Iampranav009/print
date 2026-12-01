@@ -17,19 +17,19 @@ from local_settings import CONFIG_DIR, load_settings, save_settings
 from pairing import parse_link, redeem_link, TRUSTED_HOST
 from printing.discovery import get_discovered_printers
 
-# ── HIMMER brand palette (from globals.css) ───────────────────────────────────
-_BG      = "#f6f7f2"   # --pb-canvas
-_SURFACE = "#ffffff"   # --card
-_PRIMARY = "#052E1B"   # --primary (deep forest green header)
-_BRAND   = "#00CE68"   # --pb-brand (CTA green)
-_BRAND_H = "#00a854"   # --pb-brand-pressed
-_BRAND_S = "#e6faf1"   # --pb-brand-soft
-_TEXT    = "#162d24"   # --pb-label
-_MUTED   = "#5b6961"   # --pb-secondary-label
-_FAINT   = "#8e8e93"   # --pb-tertiary-label
-_BORDER  = "#d2d2d7"   # --border
-_ERR_FG  = "#ef4444"   # --destructive
-_WARN_FG = "#f59e0b"   # --color-yellow
+# ── HIMMER brand palette (globals.css) ────────────────────────────────────────
+_BG      = "#f6f7f2"   # canvas
+_SURFACE = "#ffffff"   # card
+_PRIMARY = "#052E1B"   # deep forest green — primary button, header
+_BRAND   = "#00CE68"   # CTA green — highlights, success, checkbox
+_BRAND_H = "#00a854"   # brand pressed
+_BRAND_S = "#e6faf1"   # brand soft bg
+_TEXT    = "#162d24"   # primary label
+_MUTED   = "#5b6961"   # secondary label
+_FAINT   = "#8e8e93"   # hint / placeholder
+_BORDER  = "#d2d2d7"   # border
+_ERR_FG  = "#ef4444"   # destructive
+_WARN_FG = "#f59e0b"   # warning
 
 ctk.set_appearance_mode("light")
 
@@ -41,17 +41,17 @@ def _f(size: int = 12, weight: str = "normal") -> ctk.CTkFont:
 class HimmerWindow:
     def __init__(self, root: ctk.CTk, background: bool = False):
         self.root = root
-        self.events = queue.Queue()
-        self.printers = []
+        self.events: queue.Queue = queue.Queue()
+        self.printers: list = []
         self.scan_busy = False
         self.connect_busy = False
         self.stop_event = threading.Event()
         self.tray = None
         self.runtime = False
         self.exit_code = 0
-        self.settings = {}
-        self.settings_error = None
-        self.cash_windows = {}
+        self.settings: dict = {}
+        self.settings_error: str | None = None
+        self.cash_windows: dict = {}
         try:
             self.settings = load_settings()
         except Exception:
@@ -59,9 +59,10 @@ class HimmerWindow:
 
         # ── Window ────────────────────────────────────────────
         root.title("HIMMER")
-        root.geometry("800x860")
-        root.minsize(720, 720)
+        root.geometry("780x760")
+        root.minsize(700, 640)
         root.configure(fg_color=_BG)
+        root.resizable(True, True)
 
         # Window icon
         try:
@@ -71,80 +72,71 @@ class HimmerWindow:
         except Exception:
             pass
 
-        # ── Header ────────────────────────────────────────────
-        hdr = ctk.CTkFrame(root, fg_color=_PRIMARY, corner_radius=0, height=68)
+        # ── Header (60px) ─────────────────────────────────────
+        hdr = ctk.CTkFrame(root, fg_color=_PRIMARY, corner_radius=0, height=60)
         hdr.pack(fill="x")
         hdr.pack_propagate(False)
         hdr_row = ctk.CTkFrame(hdr, fg_color="transparent")
-        hdr_row.place(relx=0, rely=0.5, anchor="w", x=24)
-        ctk.CTkLabel(hdr_row, text="HIMMER", font=_f(22, "bold"),
-                     text_color="white").pack(side="left")
-        ctk.CTkLabel(hdr_row, text="  Print Agent",
-                     font=_f(13), text_color="#6bcca0").pack(side="left", pady=(3, 0))
+        hdr_row.place(relx=0, rely=0.5, anchor="w", x=20)
+        ctk.CTkLabel(hdr_row, text="HIMMER", font=_f(20, "bold"), text_color="white").pack(side="left")
+        ctk.CTkLabel(hdr_row, text="  Print Agent", font=_f(12), text_color="#6bcca0").pack(side="left", pady=(3, 0))
 
-        # ── Scrollable content ────────────────────────────────
-        scroll = ctk.CTkScrollableFrame(
-            root, fg_color=_BG, corner_radius=0,
-            scrollbar_button_color=_BORDER, scrollbar_button_hover_color=_MUTED)
-        scroll.pack(fill="both", expand=True)
-        body = ctk.CTkFrame(scroll, fg_color="transparent")
-        body.pack(fill="x", padx=20, pady=16)
+        # ── Main area ─────────────────────────────────────────
+        canvas_frame = ctk.CTkFrame(root, fg_color=_BG, corner_radius=0)
+        canvas_frame.pack(fill="both", expand=True)
+        body = ctk.CTkFrame(canvas_frame, fg_color="transparent")
+        body.pack(fill="x", padx=18, pady=14)
 
-        # ── Printers card ─────────────────────────────────────
-        pc = self._card(body)
+        # ── 1. Printers ───────────────────────────────────────
+        self._section(body, "1", "Printers on this computer",
+                      'Select a printer then use "Print a test page" to verify it works.')
+        pc = self._card_body(body)
 
-        ctk.CTkLabel(pc, text="Printers on this computer",
-                     font=_f(14, "bold"), text_color=_TEXT, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(pc, text='Select a printer and use "Print a test page" to verify it works.',
-                     font=_f(11), text_color=_MUTED, anchor="w").pack(anchor="w", pady=(2, 8))
-
-        list_wrap = ctk.CTkFrame(pc, fg_color="#f2f2f7", corner_radius=8,
+        list_wrap = ctk.CTkFrame(pc, fg_color="#f4f4f5", corner_radius=8,
                                   border_width=1, border_color=_BORDER)
-        list_wrap.pack(fill="x", pady=(0, 6))
+        list_wrap.pack(fill="x")
         self.printer_list = tk.Listbox(
-            list_wrap, height=5, font=("Segoe UI", 10), relief="flat", bd=0,
-            selectbackground=_BRAND, selectforeground=_PRIMARY, bg="#f2f2f7",
-            fg=_TEXT, highlightthickness=0, activestyle="none", cursor="hand2")
+            list_wrap, height=4, font=("Segoe UI", 10), relief="flat", bd=0,
+            selectbackground=_PRIMARY, selectforeground="white",
+            bg="#f4f4f5", fg=_TEXT, highlightthickness=0, activestyle="none", cursor="hand2")
         self.printer_list.pack(fill="x", padx=1, pady=1)
 
         self.scan_status = tk.StringVar(value="Finding printers…")
-        ctk.CTkLabel(pc, textvariable=self.scan_status, font=_f(10),
-                     text_color=_FAINT, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(pc, textvariable=self.scan_status,
+                     font=_f(10), text_color=_FAINT, anchor="w").pack(anchor="w", pady=(4, 0))
 
         sep = ctk.CTkFrame(pc, fg_color=_BORDER, height=1, corner_radius=0)
         sep.pack(fill="x", pady=10)
 
-        self.connection_status = tk.StringVar(value="Shop not connected")
+        self.connection_status = tk.StringVar(value="Not connected to a shop")
         self._conn_lbl = ctk.CTkLabel(pc, textvariable=self.connection_status,
                                        font=_f(12, "bold"), text_color=_MUTED, anchor="w")
         self._conn_lbl.pack(anchor="w")
+
         self.assignment_status = tk.StringVar(
-            value="Connect your shop below, then choose print destinations in the vendor panel.")
-        ctk.CTkLabel(pc, textvariable=self.assignment_status, font=_f(10),
-                     text_color=_MUTED, anchor="w", wraplength=700,
-                     justify="left").pack(anchor="w", pady=(2, 10))
+            value="Connect your shop below, then set up printers in the vendor dashboard.")
+        ctk.CTkLabel(pc, textvariable=self.assignment_status,
+                     font=_f(10), text_color=_MUTED, anchor="w",
+                     wraplength=700, justify="left").pack(anchor="w", pady=(2, 10))
 
         pa = ctk.CTkFrame(pc, fg_color="transparent")
         pa.pack(anchor="w")
-        self._secondary_btn(pa, "Refresh printers", self.scan).pack(side="left")
-        self._secondary_btn(pa, "Print a test page", self.test_printer).pack(side="left", padx=8)
+        self._outline_btn(pa, "Refresh printers", self.scan).pack(side="left")
+        self._outline_btn(pa, "Print a test page", self.test_printer).pack(side="left", padx=8)
 
-        # ── Connection card ───────────────────────────────────
-        cc = self._card(body, top=12)
-
-        ctk.CTkLabel(cc, text="Connect your shop",
-                     font=_f(14, "bold"), text_color=_TEXT, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(cc,
-                     text="Open your HIMMER dashboard → Agent Download → copy the connection link, then paste it here.",
-                     font=_f(11), text_color=_MUTED, anchor="w",
-                     wraplength=700, justify="left").pack(anchor="w", pady=(2, 10))
+        # ── 2. Connect ────────────────────────────────────────
+        ctk.CTkLabel(body, text="", font=_f(4)).pack()  # spacer
+        self._section(body, "2", "Connect your shop",
+                      "Open your HIMMER dashboard → Agent Download → copy the connection link.")
+        cc = self._card_body(body)
 
         self.link = tk.StringVar()
         self.entry = ctk.CTkEntry(
             cc, textvariable=self.link, font=_f(11),
             placeholder_text="https://www.himmer.in/agent/connect#…",
             fg_color=_SURFACE, border_color=_BORDER, border_width=1,
-            text_color=_TEXT, corner_radius=8, height=42)
+            text_color=_TEXT, placeholder_text_color=_FAINT,
+            corner_radius=8, height=40)
         self.entry.pack(fill="x", pady=(0, 10))
 
         self.consent = tk.BooleanVar(value=False)
@@ -152,46 +144,50 @@ class HimmerWindow:
             cc,
             text="Install HIMMER and PDF printing support; start automatically after Windows sign-in.",
             variable=self.consent, font=_f(11), text_color=_TEXT,
-            fg_color=_BRAND, hover_color=_BRAND_H, checkmark_color=_PRIMARY,
+            fg_color=_PRIMARY, hover_color=_BRAND, checkmark_color="white",
             border_color=_BORDER, corner_radius=4).pack(anchor="w", pady=(0, 12))
 
         btn_row = ctk.CTkFrame(cc, fg_color="transparent")
         btn_row.pack(anchor="w")
         self.connect_button = ctk.CTkButton(
             btn_row, text="Install and connect", command=self.connect,
-            fg_color=_BRAND, hover_color=_BRAND_H, text_color=_PRIMARY,
-            corner_radius=8, height=42, font=_f(13, "bold"), width=180)
+            fg_color=_PRIMARY, hover_color="#083d25", text_color="white",
+            corner_radius=10, height=42, font=_f(13, "bold"), width=180)
         self.connect_button.pack(side="left")
-        self._secondary_btn(btn_row, "Open dashboard", self.dashboard, width=140).pack(side="left", padx=8)
-        self._secondary_btn(btn_row, "Test speaker", self.test_speaker, width=110).pack(side="left")
+        self._outline_btn(btn_row, "Open dashboard", self.dashboard, width=140).pack(side="left", padx=8)
+        self._outline_btn(btn_row, "Test speaker", self.test_speaker, width=110).pack(side="left")
 
         # ── Status strip ──────────────────────────────────────
         self.status = tk.StringVar(
-            value=self.settings_error or "Ready — no printer selection needed to discover printers.")
+            value=self.settings_error or "Ready — paste a connection link above to get started.")
         self._status_frame = ctk.CTkFrame(body, fg_color=_BRAND_S, corner_radius=8,
                                            border_width=1, border_color="#c3f0d8")
         self._status_frame.pack(fill="x", pady=(12, 0))
         self._status_lbl = ctk.CTkLabel(
-            self._status_frame, textvariable=self.status, font=_f(11),
-            text_color=_TEXT, justify="left", anchor="w", wraplength=720)
-        self._status_lbl.pack(anchor="w", padx=14, pady=10)
+            self._status_frame, textvariable=self.status,
+            font=_f(11), text_color=_TEXT, justify="left",
+            anchor="w", wraplength=720)
+        self._status_lbl.pack(anchor="w", padx=14, pady=9)
         if self.settings_error:
             self._paint_status("error")
 
-        # ── Activity log card ─────────────────────────────────
-        lc = self._card(body, top=12)
-        log_top = ctk.CTkFrame(lc, fg_color="transparent")
-        log_top.pack(fill="x")
-        ctk.CTkLabel(log_top, text="Activity log",
-                     font=_f(12, "bold"), text_color=_TEXT).pack(side="left")
-        ctk.CTkLabel(log_top, text="  — errors and status updates appear here",
-                     font=_f(10), text_color=_FAINT).pack(side="left", pady=(2, 0))
+        # ── Activity log ──────────────────────────────────────
+        ctk.CTkLabel(body, text="", font=_f(4)).pack()
+        log_hdr = ctk.CTkFrame(body, fg_color="transparent")
+        log_hdr.pack(fill="x")
+        ctk.CTkLabel(log_hdr, text="Activity log",
+                     font=_f(11, "bold"), text_color=_TEXT).pack(side="left")
+        ctk.CTkLabel(log_hdr, text="  — errors and status updates appear here",
+                     font=_f(10), text_color=_FAINT).pack(side="left", pady=(1, 0))
 
+        log_card = ctk.CTkFrame(body, fg_color=_SURFACE, corner_radius=10,
+                                 border_width=1, border_color=_BORDER)
+        log_card.pack(fill="x", pady=(6, 0))
         self.log_box = ctk.CTkTextbox(
-            lc, height=150, font=("Segoe UI", 10), fg_color="#f2f2f7",
-            border_width=1, border_color=_BORDER, corner_radius=8,
+            log_card, height=130, font=("Courier New", 9),
+            fg_color=_SURFACE, border_width=0, corner_radius=10,
             text_color=_TEXT, wrap="word", state="disabled")
-        self.log_box.pack(fill="x", pady=(8, 0))
+        self.log_box.pack(fill="x", padx=2, pady=2)
         _tb = self.log_box._textbox
         _tb.tag_config("ERROR",   foreground=_ERR_FG)
         _tb.tag_config("WARN",    foreground=_WARN_FG)
@@ -201,10 +197,8 @@ class HimmerWindow:
 
         # ── Footer ────────────────────────────────────────────
         ctk.CTkLabel(body,
-                     text="Keep this computer awake and signed in. You can close the dashboard.\n"
-                          "Printing uses your installed Windows printer drivers.",
-                     font=_f(10), text_color=_FAINT, justify="left",
-                     anchor="w").pack(anchor="w", pady=(12, 4))
+                     text="The agent runs in the Windows tray and starts after sign-in. Keep the computer awake and connected.",
+                     font=_f(10), text_color=_FAINT, justify="left", anchor="w").pack(anchor="w", pady=(10, 2))
 
         self._log("HIMMER Print Agent started.", "SYSTEM")
         if self.settings_error:
@@ -219,20 +213,32 @@ class HimmerWindow:
             if background:
                 root.withdraw()
 
-    # ── UI helpers ────────────────────────────────────────────────────────────
+    # ── Layout helpers ────────────────────────────────────────────────────────
 
-    def _card(self, parent: ctk.CTkFrame, top: int = 0) -> ctk.CTkFrame:
+    def _section(self, parent, number: str, title: str, hint: str) -> None:
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack(fill="x", pady=(0, 4))
+        ctk.CTkLabel(row, text=f"{number}.", font=_f(13, "bold"),
+                     text_color=_BRAND, width=24, anchor="e").pack(side="left")
+        inner = ctk.CTkFrame(row, fg_color="transparent")
+        inner.pack(side="left", padx=(6, 0))
+        ctk.CTkLabel(inner, text=title, font=_f(13, "bold"),
+                     text_color=_TEXT, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(inner, text=hint, font=_f(10),
+                     text_color=_MUTED, anchor="w").pack(anchor="w")
+
+    def _card_body(self, parent) -> ctk.CTkFrame:
         card = ctk.CTkFrame(parent, fg_color=_SURFACE, corner_radius=12,
                             border_width=1, border_color=_BORDER)
-        card.pack(fill="x", pady=(top, 0))
-        padded = ctk.CTkFrame(card, fg_color="transparent")
-        padded.pack(fill="x", padx=18, pady=16)
-        return padded
+        card.pack(fill="x", pady=(0, 2))
+        inner = ctk.CTkFrame(card, fg_color="transparent")
+        inner.pack(fill="x", padx=16, pady=14)
+        return inner
 
-    def _secondary_btn(self, parent, text: str, cmd, width: int = 130) -> ctk.CTkButton:
+    def _outline_btn(self, parent, text: str, cmd, width: int = 130) -> ctk.CTkButton:
         return ctk.CTkButton(
             parent, text=text, command=cmd, width=width, height=38,
-            fg_color="#f2f2f7", hover_color=_BORDER,
+            fg_color=_SURFACE, hover_color="#f4f4f5",
             text_color=_TEXT, border_width=1, border_color=_BORDER,
             corner_radius=8, font=_f(11))
 
@@ -260,7 +266,49 @@ class HimmerWindow:
         self._status_frame.configure(fg_color=bg, border_color=border)
         self._status_lbl.configure(text_color=fg)
 
-    # ── App logic (unchanged) ─────────────────────────────────────────────────
+    def _show_connect_modal(self, success: bool, title: str, body: str) -> None:
+        """Centered modal overlay shown after a connect attempt."""
+        popup = ctk.CTkToplevel(self.root)
+        popup.title("HIMMER")
+        popup.resizable(False, False)
+        try:
+            _ico = (Path(sys._MEIPASS) / "HIMMER.ico") if getattr(sys, "frozen", False) else (Path(__file__).parent / "HIMMER.ico")
+            if _ico.exists():
+                popup.iconbitmap(str(_ico))
+        except Exception:
+            pass
+        pw, ph = 380, 310
+        self.root.update_idletasks()
+        rx = self.root.winfo_x() + (self.root.winfo_width() - pw) // 2
+        ry = self.root.winfo_y() + (self.root.winfo_height() - ph) // 2
+        popup.geometry(f"{pw}x{ph}+{rx}+{ry}")
+        popup.configure(fg_color=_SURFACE)
+        popup.after(100, popup.lift)
+        popup.after(150, popup.grab_set)
+
+        frame = ctk.CTkFrame(popup, fg_color="transparent")
+        frame.pack(fill="both", expand=True, padx=28, pady=24)
+
+        icon_bg   = "#dcfce7" if success else "#fee2e2"
+        icon_sym  = "✓" if success else "✕"
+        icon_fg   = "#16a34a" if success else _ERR_FG
+        circle = ctk.CTkFrame(frame, fg_color=icon_bg, corner_radius=36, width=72, height=72)
+        circle.pack()
+        circle.pack_propagate(False)
+        ctk.CTkLabel(circle, text=icon_sym, font=_f(26, "bold"), text_color=icon_fg).place(relx=0.5, rely=0.5, anchor="center")
+
+        ctk.CTkLabel(frame, text=title, font=_f(17, "bold"), text_color=_TEXT).pack(pady=(12, 0))
+        ctk.CTkLabel(frame, text=body, font=_f(11), text_color=_MUTED,
+                     wraplength=324, justify="center").pack(pady=(4, 20))
+
+        btn_fg  = _PRIMARY if success else _ERR_FG
+        btn_hv  = "#083d25" if success else "#dc2626"
+        btn_txt = "Start printing" if success else "Try again"
+        ctk.CTkButton(frame, text=btn_txt, command=popup.destroy,
+                      fg_color=btn_fg, hover_color=btn_hv, text_color="white",
+                      corner_radius=10, height=42, font=_f(13, "bold")).pack(fill="x")
+
+    # ── App logic ─────────────────────────────────────────────────────────────
 
     def dashboard(self):
         webbrowser.open(f"https://{TRUSTED_HOST}/vendor/printer")
@@ -277,7 +325,8 @@ class HimmerWindow:
                 return
             try:
                 if self.settings.get("AGENT_TOKEN") and not self.runtime:
-                    response = requests.post(f"{self.settings['PRINTBUDDY_API_BASE']}/api/agent/heartbeat",
+                    response = requests.post(
+                        f"{self.settings['PRINTBUDDY_API_BASE']}/api/agent/heartbeat",
                         headers={"Authorization": f"Bearer {self.settings['AGENT_TOKEN']}"},
                         json={"discoveredPrinters": printers}, timeout=10)
                     response.raise_for_status()
@@ -291,16 +340,19 @@ class HimmerWindow:
 
     def connect(self):
         if self.runtime:
-            messagebox.showinfo("Already connected", "This computer is connected. Quit HIMMER from the tray before changing shops.")
+            messagebox.showinfo("Already connected",
+                                "This computer is already connected. Quit HIMMER from the tray before switching shops.")
             return
         if self.connect_busy:
             return
         try:
             parse_link(self.link.get())
         except ValueError as error:
-            self._set_status(str(error), "error"); return
+            self._set_status(str(error), "error")
+            return
         if not self.consent.get():
-            self._set_status("Tick the installation permission above to continue.", "warning"); return
+            self._set_status("Tick the installation permission above to continue.", "warning")
+            return
         self.connect_busy = True
         self.connect_button.configure(state="disabled")
         self._set_status("Installing HIMMER and preparing PDF printing…", "info")
@@ -315,14 +367,17 @@ class HimmerWindow:
                 save_settings(settings)
                 start_installed()
                 try:
-                    requests.post(f"{settings['PRINTBUDDY_API_BASE']}/api/agent/heartbeat",
-                                  headers={"Authorization": f"Bearer {settings['AGENT_TOKEN']}"},
-                                  json={"discoveredPrinters": get_discovered_printers()}, timeout=15).raise_for_status()
+                    requests.post(
+                        f"{settings['PRINTBUDDY_API_BASE']}/api/agent/heartbeat",
+                        headers={"Authorization": f"Bearer {settings['AGENT_TOKEN']}"},
+                        json={"discoveredPrinters": get_discovered_printers()},
+                        timeout=15).raise_for_status()
                 except Exception:
                     pass
                 self.events.put(("connected", settings))
             except Exception as error:
-                text = str(error) if not isinstance(error, requests.RequestException) else "Could not reach HIMMER. Check the internet connection, then try again. If your link was used, create a new one."
+                text = str(error) if not isinstance(error, requests.RequestException) else \
+                    "Could not reach HIMMER. Check the internet connection, then try again."
                 self.events.put(("error", text))
         threading.Thread(target=work, daemon=True).start()
 
@@ -333,18 +388,22 @@ class HimmerWindow:
                 WindowsSpeechEngine(70).speak("HIMMER is ready. Payment announcements will play here.")
                 self.events.put(("status", ("Speaker test completed. Did you hear the spoken message?", "success")))
             except Exception:
-                self.events.put(("status", ("Speaker test failed. Check the Windows output device and installed speech voice.", "error")))
+                self.events.put(("status", ("Speaker test failed. Check Windows output device and installed speech voice.", "error")))
         threading.Thread(target=work, daemon=True).start()
 
     def test_printer(self):
         selected = self.printer_list.curselection()
         if not selected:
-            self._set_status("Select a printer in the list above to print a test page.", "warning"); return
+            self._set_status("Select a printer in the list above to print a test page.", "warning")
+            return
         if not (CONFIG_DIR / "SumatraPDF.exe").exists():
-            self._set_status("Connect HIMMER first so it can install PDF printing support.", "warning"); return
+            self._set_status("Connect HIMMER first so it can install PDF printing support.", "warning")
+            return
         printer = self.printers[selected[0]]["name"]
         if self.printers[selected[0]].get("available") is False:
-            self._set_status(f'Cannot print: "{printer}" is offline in Windows. Turn it on, reconnect its cable, and print a Windows test page first.', "error")
+            self._set_status(
+                f'Cannot print: "{printer}" is offline in Windows. Turn it on, reconnect its cable, and try again.',
+                "error")
             return
         self._set_status(f"Sending one test page to {printer}…", "info")
         def work():
@@ -354,11 +413,15 @@ class HimmerWindow:
             try:
                 os.environ["SUMATRAPDF_PATH"] = str(CONFIG_DIR / "SumatraPDF.exe")
                 with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as file:
-                    file.write(make_test_page()); path = file.name
+                    file.write(make_test_page())
+                    path = file.name
                 ok, reason = print_windows(printer, path, {"id": "test-page", "color": False, "copies": 1})
-                self.events.put(("status", ("Test page sent. Check the printer output." if ok else f"Test failed: {reason}", "success" if ok else "error")))
+                self.events.put(("status", (
+                    "Test page sent. Check the printer output." if ok
+                    else f"Test failed: {reason}",
+                    "success" if ok else "error")))
             except Exception:
-                self.events.put(("status", ("Could not create or send the test page. Check the app log and printer connection.", "error")))
+                self.events.put(("status", ("Could not send the test page. Check the printer connection.", "error")))
             finally:
                 if path:
                     Path(path).unlink(missing_ok=True)
@@ -366,23 +429,32 @@ class HimmerWindow:
 
     def start_runtime(self):
         import pystray
-        from PIL import Image, ImageDraw
+        from PIL import Image
         self.runtime = True
         self.connect_button.configure(state="disabled")
-        self._set_status(f"Connected to {self.settings.get('SHOP_NAME', 'your shop')}. Printing runs in the background.", "success")
-        icon = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(icon)
-        draw.rounded_rectangle((2, 2, 62, 62), radius=14, fill=_PRIMARY)
-        draw.rounded_rectangle((14, 24, 50, 50), radius=5, fill=_BRAND)
-        draw.rectangle((22, 10, 42, 28), fill=_BRAND)
+        shop = self.settings.get("SHOP_NAME", "your shop")
+        self._set_status(f"Connected to {shop}. Printing runs in the background.", "success")
+
+        # Tray icon — load from HIMMER.ico via PIL
+        try:
+            _ico = (Path(sys._MEIPASS) / "HIMMER.ico") if getattr(sys, "frozen", False) else (Path(__file__).parent / "HIMMER.ico")
+            tray_img = Image.open(str(_ico)).resize((64, 64), Image.LANCZOS).convert("RGBA")
+        except Exception:
+            from PIL import ImageDraw
+            tray_img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(tray_img)
+            draw.rounded_rectangle((2, 2, 62, 62), radius=14, fill=_PRIMARY)
+            draw.rounded_rectangle((14, 24, 50, 50), radius=5, fill=_BRAND)
+
         def quit_app():
             self.events.put(("quit", None))
-        self.tray = pystray.Icon("HIMMER", icon, "HIMMER", menu=pystray.Menu(
+        self.tray = pystray.Icon("HIMMER", tray_img, f"HIMMER — {shop}", menu=pystray.Menu(
             pystray.MenuItem("Open HIMMER", lambda: self.events.put(("show", None)), default=True),
             pystray.MenuItem("Open dashboard", self.dashboard),
             pystray.MenuItem("Test speaker", self.test_speaker),
             pystray.MenuItem("Quit HIMMER", quit_app)))
         threading.Thread(target=self.tray.run, daemon=True).start()
+
         def worker():
             try:
                 import agent
@@ -407,64 +479,87 @@ class HimmerWindow:
                 if kind in ("printers", "scan_error"):
                     self.scan_busy = False
                     if kind == "printers":
-                        selected = self.printer_list.curselection()
-                        selected_name = self.printers[selected[0]]["name"] if selected and selected[0] < len(self.printers) else None
+                        sel = self.printer_list.curselection()
+                        sel_name = self.printers[sel[0]]["name"] if sel and sel[0] < len(self.printers) else None
                         self.printers = value
                         self.printer_list.delete(0, tk.END)
-                        for index, printer in enumerate(value):
-                            self.printer_list.insert(tk.END, "  " + printer["name"] + (" — Offline" if printer.get("available") is False else " — Installed") + (" (Windows default)" if printer.get("isDefault") else ""))
-                            if printer["name"] == selected_name:
-                                self.printer_list.selection_set(index)
-                        self.scan_status.set(f"{len(value)} printer{'s' if len(value) != 1 else ''} found · refreshes automatically" if value else "No printers found. Add your printer in Windows Settings.")
+                        for i, p in enumerate(value):
+                            suffix = " — Offline" if p.get("available") is False else " — Installed"
+                            default = " (default)" if p.get("isDefault") else ""
+                            self.printer_list.insert(tk.END, f"  {p['name']}{suffix}{default}")
+                            if p["name"] == sel_name:
+                                self.printer_list.selection_set(i)
+                        n = len(value)
+                        self.scan_status.set(
+                            f"{n} printer{'s' if n != 1 else ''} found · refreshes automatically"
+                            if value else "No printers found. Add a printer in Windows Settings.")
                     else:
                         self.scan_status.set(value)
                         self._log(value, "ERROR")
                     self.root.after(5_000, self.scan)
+
                 elif kind == "connection":
                     connected = value.get("connected")
                     self.connection_status.set(
-                        f"Connected to {self.settings.get('SHOP_NAME', 'your shop')}" if connected
-                        else "Shop connection lost — check internet or reconnect.")
+                        f"Connected to {self.settings.get('SHOP_NAME', 'your shop')}"
+                        if connected else "Shop connection lost — check internet or reconnect.")
                     self._conn_lbl.configure(text_color=_BRAND if connected else _ERR_FG)
                     config = value.get("printerConfig") or {}
                     bw = config.get("bw_os_printer_name") or config.get("os_printer_name")
                     color = config.get("color_os_printer_name") or config.get("os_printer_name")
                     if connected:
-                        readiness = "Ready" if value.get("printerOnline") else "Not ready — check printer power and saved assignments"
+                        ready = "Ready" if value.get("printerOnline") else "Not ready — check printer power and assignments"
                         if config.get("mode") == "test":
-                            readiness = "Test mode — switch to real mode in the vendor panel to print."
-                        self.assignment_status.set(f"B&W: {bw or 'Not selected'}   ·   Colour: {color or 'Not selected'}   ·   {readiness}" if not value.get("discoveryError") else "Cannot read printers. Check the Windows Print Spooler service.")
+                            ready = "Test mode — switch to real mode in the vendor panel."
+                        self.assignment_status.set(
+                            f"B&W: {bw or 'Not selected'}   ·   Colour: {color or 'Not selected'}   ·   {ready}"
+                            if not value.get("discoveryError")
+                            else "Cannot read printers. Check the Windows Print Spooler service.")
                     else:
                         self.assignment_status.set("Printer readiness cannot be confirmed while disconnected.")
+
                 elif kind == "connected":
                     self.settings = value
                     self.connect_busy = False
                     self.link.set("")
-                    self._set_status(f"Connected to {value['SHOP_NAME']}. Ready! Choose your printers in the dashboard.", "success")
+                    shop = value["SHOP_NAME"]
+                    self._set_status(f"Connected to {shop}. Ready! Open the dashboard to choose printers.", "success")
+                    self._show_connect_modal(
+                        True, "Connected!",
+                        f"Your shop \"{shop}\" is now connected.\nReturn to the dashboard to choose printers.")
+
                 elif kind == "error":
                     self.connect_busy = False
                     self.connect_button.configure(state="normal")
                     self._set_status(value, "error")
+                    self._show_connect_modal(False, "Connection failed", value)
+
                 elif kind == "status":
                     text, level = value if isinstance(value, tuple) else (value, "info")
                     self._set_status(text, level)
+
                 elif kind == "show":
-                    self.root.deiconify(); self.root.lift()
+                    self.root.deiconify()
+                    self.root.lift()
+
                 elif kind == "cash_request":
                     self.show_cash_request(value)
+
                 elif kind == "cash_result":
                     job_id, ok, message = value
-                    window = self.cash_windows.pop(job_id, None)
-                    if window and window.winfo_exists():
-                        window.destroy()
+                    win = self.cash_windows.pop(job_id, None)
+                    if win and win.winfo_exists():
+                        win.destroy()
                     if not ok:
                         messagebox.showerror("Cash payment", message)
                         self._log(f"Cash payment update failed: {message}", "ERROR")
+
                 elif kind == "quit":
                     self.stop_event.set()
                     self._set_status("Finishing the current job before quitting…", "warning")
                     self.root.deiconify()
                     self.root.after(250, self.finish_quit)
+
                 elif kind == "fatal":
                     self.exit_code = 1
                     if self.tray:
@@ -484,73 +579,69 @@ class HimmerWindow:
         popup.title("HIMMER — Cash payment")
         popup.attributes("-topmost", True)
         popup.resizable(False, False)
-        width, height = 420, 360
-        x = max(0, popup.winfo_screenwidth() - width - 24)
-        y = max(0, popup.winfo_screenheight() - height - 72)
-        popup.geometry(f"{width}x{height}+{x}+{y}")
-        popup.configure(fg_color=_SURFACE)
         try:
             _ico = (Path(sys._MEIPASS) / "HIMMER.ico") if getattr(sys, "frozen", False) else (Path(__file__).parent / "HIMMER.ico")
             if _ico.exists():
                 popup.iconbitmap(str(_ico))
         except Exception:
             pass
+        w, h = 400, 340
+        popup.geometry(f"{w}x{h}+{max(0, popup.winfo_screenwidth() - w - 24)}+{max(0, popup.winfo_screenheight() - h - 72)}")
+        popup.configure(fg_color=_SURFACE)
 
-        frame = ctk.CTkFrame(popup, fg_color="transparent")
-        frame.pack(fill="both", expand=True, padx=24, pady=20)
+        f = ctk.CTkFrame(popup, fg_color="transparent")
+        f.pack(fill="both", expand=True, padx=24, pady=20)
 
-        name = job.get("display_name") or "Customer"
         pages = int(job.get("pages") or 0)
         copies = int(job.get("copies") or 1)
         kind = "Colour" if job.get("color") else "Black & white"
         amount = float(job.get("price_paise") or 0) / 100
+        name = job.get("display_name") or "Customer"
 
-        ctk.CTkLabel(frame, text="Cash payment", font=_f(18, "bold"),
-                     text_color=_TEXT).pack(anchor="w")
-        ctk.CTkLabel(frame, text=f"{name} is waiting at the counter",
-                     font=_f(12), text_color=_MUTED).pack(anchor="w", pady=(3, 14))
+        ctk.CTkLabel(f, text="Cash payment", font=_f(17, "bold"), text_color=_TEXT).pack(anchor="w")
+        ctk.CTkLabel(f, text=f"{name} is waiting at the counter",
+                     font=_f(11), text_color=_MUTED).pack(anchor="w", pady=(2, 12))
 
-        detail_box = ctk.CTkFrame(frame, fg_color="#f2f2f7", corner_radius=8,
-                                   border_width=1, border_color=_BORDER)
-        detail_box.pack(fill="x", pady=(0, 4))
-        detail_inner = ctk.CTkFrame(detail_box, fg_color="transparent")
-        detail_inner.pack(fill="x", padx=14, pady=12)
-        ctk.CTkLabel(detail_inner, text=f"{pages} page{'s' if pages != 1 else ''} × {copies} cop{'ies' if copies != 1 else 'y'}",
+        detail = ctk.CTkFrame(f, fg_color="#f4f4f5", corner_radius=8,
+                               border_width=1, border_color=_BORDER)
+        detail.pack(fill="x")
+        di = ctk.CTkFrame(detail, fg_color="transparent")
+        di.pack(fill="x", padx=14, pady=10)
+        ctk.CTkLabel(di, text=f"{pages} page{'s' if pages != 1 else ''} × {copies} cop{'ies' if copies != 1 else 'y'}",
                      font=_f(12), text_color=_TEXT, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(detail_inner, text=f"{kind}  ·  {job.get('paper') or 'A4'}",
+        ctk.CTkLabel(di, text=f"{kind}  ·  {job.get('paper') or 'A4'}",
                      font=_f(11), text_color=_MUTED, anchor="w").pack(anchor="w", pady=(2, 0))
 
-        ctk.CTkLabel(frame, text=f"₹{amount:.2f}", font=_f(32, "bold"),
-                     text_color="#065f46").pack(anchor="w", pady=(12, 16))
+        ctk.CTkLabel(f, text=f"₹{amount:.2f}", font=_f(30, "bold"),
+                     text_color="#065f46").pack(anchor="w", pady=(10, 14))
 
-        actions = ctk.CTkFrame(frame, fg_color="transparent")
-        actions.pack(fill="x", side="bottom")
-        ctk.CTkButton(actions, text="Payment received",
+        row = ctk.CTkFrame(f, fg_color="transparent")
+        row.pack(fill="x", side="bottom")
+        ctk.CTkButton(row, text="Payment received",
                       command=lambda: self.decide_cash(job_id, "received"),
-                      fg_color=_BRAND, hover_color=_BRAND_H, text_color=_PRIMARY,
-                      corner_radius=8, height=42, font=_f(13, "bold"),
-                      width=180).pack(side="left")
-        ctk.CTkButton(actions, text="Not received",
+                      fg_color=_PRIMARY, hover_color="#083d25", text_color="white",
+                      corner_radius=8, height=42, font=_f(12, "bold"), width=170).pack(side="left")
+        ctk.CTkButton(row, text="Not received",
                       command=lambda: self.decide_cash(job_id, "not_received"),
-                      fg_color="#f2f2f7", hover_color=_BORDER,
+                      fg_color=_SURFACE, hover_color="#f4f4f5",
                       text_color=_ERR_FG, border_width=1, border_color=_BORDER,
-                      corner_radius=8, height=42, font=_f(12),
-                      width=130).pack(side="right")
+                      corner_radius=8, height=42, font=_f(11), width=120).pack(side="right")
 
         popup.bell()
-        popup.protocol("WM_DELETE_WINDOW", lambda: popup.withdraw())
+        popup.protocol("WM_DELETE_WINDOW", popup.withdraw)
 
     def decide_cash(self, job_id, decision):
         def work():
             try:
-                response = requests.post(
+                r = requests.post(
                     f"{self.settings['PRINTBUDDY_API_BASE']}/api/agent/cash-jobs",
                     headers={"Authorization": f"Bearer {self.settings['AGENT_TOKEN']}"},
                     json={"jobId": job_id, "decision": decision}, timeout=15)
-                response.raise_for_status()
+                r.raise_for_status()
                 self.events.put(("cash_result", (job_id, True, "")))
             except Exception:
-                self.events.put(("cash_result", (job_id, False, "Could not update the cash payment. Check the internet connection and try again.")))
+                self.events.put(("cash_result", (job_id, False,
+                    "Could not update the cash payment. Check the internet connection and try again.")))
         threading.Thread(target=work, daemon=True).start()
 
     def finish_quit(self):
@@ -565,12 +656,13 @@ class HimmerWindow:
 def main():
     if "--self-test" in sys.argv:
         path = Path(sys.argv[sys.argv.index("--self-test") + 1])
-        import agent
-        import pystray
         root = ctk.CTk(); root.withdraw()
         root.update(); root.destroy()
         from printing.test_page import make_test_page
-        path.write_text(json.dumps({"ok": True, "printers": get_discovered_printers(), "test_pdf": make_test_page().startswith(b"%PDF")}), encoding="utf-8")
+        path.write_text(json.dumps({
+            "ok": True,
+            "printers": get_discovered_printers(),
+            "test_pdf": make_test_page().startswith(b"%PDF")}), encoding="utf-8")
         return
     ctk.set_appearance_mode("light")
     root = ctk.CTk()
