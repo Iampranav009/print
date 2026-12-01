@@ -5,17 +5,43 @@ from urllib.parse import urlparse
 import requests
 
 TRUSTED_HOST = "www.himmer.in"
-# himmer.in without www is accepted as an alias; both always exchange with the canonical host.
+# himmer.in (no-www) accepted as alias — links from either subdomain go to the canonical host.
 _TRUSTED_HOSTS = {TRUSTED_HOST, "himmer.in"}
 
 
 def parse_link(link: str) -> tuple[str, str]:
-    url = urlparse(link.strip())
-    if (url.scheme != "https" or url.hostname not in _TRUSTED_HOSTS or url.port not in (None, 443)
-            or url.username or url.password or url.path != "/agent/connect" or url.query
-            or not re.fullmatch(r"[a-f0-9]{64}", url.fragment)):
-        raise ValueError("Paste the complete connection link from your HIMMER dashboard.")
-    return f"https://{TRUSTED_HOST}", url.fragment
+    raw = link.strip()
+    if not raw:
+        raise ValueError("No connection link found. Click 'Get my connection link' on the dashboard and paste it here.")
+    url = urlparse(raw)
+    host = url.hostname or ""
+    if url.scheme != "https":
+        raise ValueError(
+            f"Link must start with https:// — got '{url.scheme}://'. "
+            "Copy the link again from your HIMMER dashboard."
+        )
+    if host not in _TRUSTED_HOSTS:
+        raise ValueError(
+            f"Link must come from himmer.in — got '{host or '(no host)'}'. "
+            "Copy the link directly from your HIMMER dashboard without editing it."
+        )
+    if url.path != "/agent/connect":
+        raise ValueError(
+            f"Link path must be /agent/connect — got '{url.path or '(empty)'}'. "
+            "Copy the full link from your dashboard."
+        )
+    fragment = url.fragment
+    if not fragment:
+        raise ValueError(
+            "Link is missing the token after the # character. "
+            "Copy the entire link — including everything after #."
+        )
+    if not re.fullmatch(r"[a-f0-9]{64}", fragment):
+        raise ValueError(
+            f"Token in link is invalid ({len(fragment)} chars, expected 64 hex). "
+            "Generate a new connection link from your dashboard."
+        )
+    return f"https://{TRUSTED_HOST}", fragment
 
 
 def redeem_link(link: str) -> dict:
