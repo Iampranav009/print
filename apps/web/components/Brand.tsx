@@ -3,7 +3,7 @@ import Image from "next/image";
 
 export function Brand({ light = false, large = false }: { light?: boolean; large?: boolean }) {
   return (
-    <Link href="/" aria-label="HIMMER home" className="inline-flex shrink-0 items-center gap-2.5">
+    <Link href="/" aria-label="HIMMER home" className="inline-flex shrink-0 items-center gap-2.5" suppressHydrationWarning>
       <Image
         src={light ? "/himmer-symbol.png" : "/himmer-symbol-nav.png"}
         alt=""
