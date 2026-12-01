@@ -22,3 +22,5 @@ export function Homepage() {
     <section className="hm-wrap hm-final"><p className="hm-eyebrow">LESS FRICTION. MORE PRINTING.</p><h2>Good things start<br />with a fresh page.</h2><Link href="/app/print" className="hm-button">Let’s print something <ArrowUpRight size={20}/></Link></section>
   </main><SiteFooter /></div>;
 }
+
+export default Homepage;

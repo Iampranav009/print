@@ -31,7 +31,6 @@ export async function createAgentPairing(origin: string) {
       .from("agents")
       .insert({
         shop_id: shopId,
-        agent_token: randomBytes(32).toString("hex"),
         platform: "windows",
         status: "offline",
       })

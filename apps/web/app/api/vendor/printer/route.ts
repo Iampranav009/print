@@ -74,7 +74,7 @@ export async function GET(_req: NextRequest) {
       .maybeSingle(),
     supabase
       .from("agents")
-      .select("id, status, last_heartbeat, platform, agent_token")
+      .select("id, status, last_heartbeat, platform")
       .eq("shop_id", shopId)
       .order("last_heartbeat", { ascending: false, nullsFirst: false })
       .limit(1),
@@ -83,16 +83,14 @@ export async function GET(_req: NextRequest) {
 
   let agent: NonNullable<typeof agents>[number] | null = agents?.[0] ?? null;
   if (!agent) {
-    const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
     const { data: newAgent } = await supabase
       .from("agents")
       .insert({
         shop_id: shopId,
-        agent_token: token,
         platform: "windows",
         status: "offline",
       })
-      .select("id, status, last_heartbeat, platform, agent_token")
+      .select("id, status, last_heartbeat, platform")
       .maybeSingle();
     agent = newAgent;
   }
