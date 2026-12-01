@@ -5,11 +5,13 @@ from urllib.parse import urlparse
 import requests
 
 TRUSTED_HOST = "www.himmer.in"
+# himmer.in without www is accepted as an alias; both always exchange with the canonical host.
+_TRUSTED_HOSTS = {TRUSTED_HOST, "himmer.in"}
 
 
 def parse_link(link: str) -> tuple[str, str]:
     url = urlparse(link.strip())
-    if (url.scheme != "https" or url.hostname != TRUSTED_HOST or url.port not in (None, 443)
+    if (url.scheme != "https" or url.hostname not in _TRUSTED_HOSTS or url.port not in (None, 443)
             or url.username or url.password or url.path != "/agent/connect" or url.query
             or not re.fullmatch(r"[a-f0-9]{64}", url.fragment)):
         raise ValueError("Paste the complete connection link from your HIMMER dashboard.")
