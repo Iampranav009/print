@@ -159,6 +159,17 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
   const [pricingSaving, setPricingSaving] = useState(false);
   const [pricingDirty, setPricingDirty] = useState(false);
   const savedPricingRef = useRef<PricingFields>(pricing);
+  const prevAgentConnectedRef = useRef(initialData.status?.agent_connected ?? false);
+  const [showConnectionBanner, setShowConnectionBanner] = useState(false);
+
+  // Detect first agent connection while page is open
+  useEffect(() => {
+    const isConnected = data.status?.agent_connected ?? false;
+    if (!prevAgentConnectedRef.current && isConnected) {
+      setShowConnectionBanner(true);
+    }
+    prevAgentConnectedRef.current = isConnected;
+  }, [data.status?.agent_connected]);
 
   // Fetch pricing on mount
   useEffect(() => {
@@ -434,6 +445,32 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 pb-12">
+      {/* Agent first-connection success modal */}
+      {showConnectionBanner && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full mx-4 p-8 animate-in zoom-in-95 duration-200">
+            <div className="flex flex-col items-center text-center gap-4">
+              <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center">
+                <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-zinc-900">Printer connected!</h2>
+                <p className="text-sm text-zinc-500 mt-2 leading-relaxed">
+                  Your printer has been successfully connected. Now choose your printer assignment above to start receiving jobs.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowConnectionBanner(false)}
+                className="w-full px-6 py-3 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 active:bg-indigo-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Toast notification */}
       {toastMessage && (
         <div

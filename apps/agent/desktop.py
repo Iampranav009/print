@@ -34,45 +34,94 @@ class HimmerWindow:
             self.settings = load_settings()
         except Exception:
             self.settings_error = "Saved connection could not be opened. Paste a new connection link."
+
+        # ── Window & styles ───────────────────────────────────
         root.title("HIMMER")
-        root.geometry("740x720")
+        root.geometry("760x760")
         root.minsize(700, 680)
         root.configure(bg="#f5f5fa")
-        ttk.Style().theme_use("clam")
-        ttk.Style().configure("TButton", padding=9)
-        frame = ttk.Frame(root, padding=26)
-        frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="HIMMER", font=("Segoe UI", 26, "bold")).pack(anchor="w")
-        ttk.Label(frame, text="Your shop, ready to print.", font=("Segoe UI", 11)).pack(anchor="w", pady=(0, 18))
-        ttk.Label(frame, text="Printers on this computer", font=("Segoe UI", 12, "bold")).pack(anchor="w")
-        self.printer_list = tk.Listbox(frame, height=5, font=("Segoe UI", 10), relief="flat", bd=0, selectbackground="#5036ed")
-        self.printer_list.pack(fill="x", pady=8)
+        s = ttk.Style()
+        s.theme_use("clam")
+        s.configure("TButton", padding=(10, 7), font=("Segoe UI", 10))
+        s.configure("TCheckbutton", font=("Segoe UI", 10), background="#ffffff")
+        s.configure("TEntry", font=("Segoe UI", 10), padding=(8, 6))
+        s.configure("Primary.TButton", padding=(14, 9), font=("Segoe UI", 10, "bold"),
+                    background="#5036ed", foreground="white", borderwidth=0, relief="flat")
+        s.map("Primary.TButton",
+              background=[("active", "#3d2acc"), ("disabled", "#c0b8f8")],
+              foreground=[("disabled", "#e0dcff")])
+
+        # ── Header ────────────────────────────────────────────
+        hdr = tk.Frame(root, bg="#0d0d1a", height=66)
+        hdr.pack(fill="x")
+        hdr.pack_propagate(False)
+        tk.Label(hdr, text="HIMMER", font=("Segoe UI", 20, "bold"),
+                 fg="white", bg="#0d0d1a").place(x=24, rely=0.5, anchor="w")
+        tk.Label(hdr, text=" — Print Agent",
+                 font=("Segoe UI", 11), fg="#7c72c8", bg="#0d0d1a").place(x=135, rely=0.5, anchor="w")
+
+        # ── Outer content area ────────────────────────────────
+        outer = tk.Frame(root, bg="#f5f5fa")
+        outer.pack(fill="both", expand=True, padx=20, pady=16)
+
+        # ── Printers card ─────────────────────────────────────
+        pc = self._card(outer)
+        tk.Label(pc, text="Printers on this computer",
+                 font=("Segoe UI", 12, "bold"), fg="#0d0d1a", bg="white").pack(anchor="w")
+        self.printer_list = tk.Listbox(
+            pc, height=5, font=("Segoe UI", 10), relief="flat", bd=0,
+            selectbackground="#5036ed", bg="#f5f5fa", fg="#0d0d1a",
+            highlightthickness=1, highlightbackground="#e4e4ef", activestyle="none")
+        self.printer_list.pack(fill="x", pady=(8, 4))
         self.scan_status = tk.StringVar(value="Finding printers…")
-        ttk.Label(frame, textvariable=self.scan_status, wraplength=600).pack(anchor="w")
+        tk.Label(pc, textvariable=self.scan_status, wraplength=600,
+                 font=("Segoe UI", 9), fg="#6b6b8a", bg="white").pack(anchor="w")
         self.connection_status = tk.StringVar(value="Shop not connected")
-        self.assignment_status = tk.StringVar(value="Choose your print destinations in the vendor panel after connecting.")
-        ttk.Label(frame, textvariable=self.connection_status, wraplength=600).pack(anchor="w", pady=(8, 0))
-        ttk.Label(frame, textvariable=self.assignment_status, wraplength=600).pack(anchor="w")
-        printer_actions = ttk.Frame(frame)
-        printer_actions.pack(anchor="w", pady=(7, 15))
-        ttk.Button(printer_actions, text="Refresh printers", command=self.scan).pack(side="left")
-        ttk.Button(printer_actions, text="Print a test page", command=self.test_printer).pack(side="left", padx=8)
-        ttk.Label(frame, text="Shop connection link", font=("Segoe UI", 11, "bold")).pack(anchor="w")
+        tk.Label(pc, textvariable=self.connection_status, wraplength=600,
+                 font=("Segoe UI", 10, "bold"), fg="#0d0d1a", bg="white").pack(anchor="w", pady=(10, 0))
+        self.assignment_status = tk.StringVar(
+            value="Choose your print destinations in the vendor panel after connecting.")
+        tk.Label(pc, textvariable=self.assignment_status, wraplength=600,
+                 font=("Segoe UI", 9), fg="#6b6b8a", bg="white").pack(anchor="w", pady=(2, 8))
+        pa = tk.Frame(pc, bg="white")
+        pa.pack(anchor="w")
+        ttk.Button(pa, text="Refresh printers", command=self.scan).pack(side="left")
+        ttk.Button(pa, text="Print a test page", command=self.test_printer).pack(side="left", padx=8)
+
+        # ── Connection card ───────────────────────────────────
+        cc = self._card(outer, top=12)
+        tk.Label(cc, text="Connect your shop",
+                 font=("Segoe UI", 12, "bold"), fg="#0d0d1a", bg="white").pack(anchor="w")
+        tk.Label(cc, text="Paste the connection link from your HIMMER dashboard.",
+                 font=("Segoe UI", 9), fg="#6b6b8a", bg="white", wraplength=600).pack(anchor="w", pady=(3, 8))
         self.link = tk.StringVar()
-        self.entry = ttk.Entry(frame, textvariable=self.link, font=("Segoe UI", 10))
-        self.entry.pack(fill="x", pady=8)
-        ttk.Label(frame, text="Copy the connection link from your dashboard and paste it here.", wraplength=600).pack(anchor="w")
+        self.entry = ttk.Entry(cc, textvariable=self.link, font=("Segoe UI", 10))
+        self.entry.pack(fill="x", pady=(0, 8))
         self.consent = tk.BooleanVar(value=False)
-        ttk.Checkbutton(frame, text="Install HIMMER and PDF printing support; start after Windows sign-in.", variable=self.consent).pack(anchor="w", pady=12)
-        row = ttk.Frame(frame)
-        row.pack(fill="x")
-        self.connect_button = ttk.Button(row, text="Install and connect", command=self.connect)
+        ttk.Checkbutton(cc, text="Install HIMMER and PDF printing support; start after Windows sign-in.",
+                        variable=self.consent).pack(anchor="w", pady=(0, 10))
+        btn_row = tk.Frame(cc, bg="white")
+        btn_row.pack(anchor="w")
+        self.connect_button = ttk.Button(btn_row, text="Install and connect",
+                                         command=self.connect, style="Primary.TButton")
         self.connect_button.pack(side="left")
-        ttk.Button(row, text="Open dashboard", command=self.dashboard).pack(side="left", padx=8)
-        ttk.Button(row, text="Test speaker", command=self.test_speaker).pack(side="left")
+        ttk.Button(btn_row, text="Open dashboard", command=self.dashboard).pack(side="left", padx=8)
+        ttk.Button(btn_row, text="Test speaker", command=self.test_speaker).pack(side="left")
+
+        # ── Status area ───────────────────────────────────────
         self.status = tk.StringVar(value=self.settings_error or "No printer selection is needed to find printers.")
-        ttk.Label(frame, textvariable=self.status, wraplength=600, font=("Segoe UI", 10)).pack(anchor="w", pady=18)
-        ttk.Label(frame, text="Keep this computer awake and signed in. You can close the dashboard.\nPrinting uses your installed Windows printer drivers.", wraplength=600).pack(anchor="w")
+        sf = tk.Frame(outer, bg="#eef0fb", highlightbackground="#c8cbf0", highlightthickness=1)
+        sf.pack(fill="x", pady=(12, 0))
+        tk.Label(sf, textvariable=self.status, wraplength=680, font=("Segoe UI", 10),
+                 fg="#2a2660", bg="#eef0fb", justify="left", padx=14, pady=10).pack(anchor="w")
+
+        # ── Footer ────────────────────────────────────────────
+        tk.Label(outer,
+                 text="Keep this computer awake and signed in. You can close the dashboard.\n"
+                      "Printing uses your installed Windows printer drivers.",
+                 wraplength=680, font=("Segoe UI", 9), fg="#8e8ea8", bg="#f5f5fa",
+                 justify="left").pack(anchor="w", pady=(10, 0))
+
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.pump)
         root.after(10, self.scan)
@@ -81,6 +130,16 @@ class HimmerWindow:
             self.start_runtime()
             if background:
                 root.withdraw()
+
+    def _card(self, parent: tk.Frame, top: int = 0) -> tk.Frame:
+        """Return a padded white card frame with a 1-px border."""
+        border = tk.Frame(parent, bg="#e4e4ef")
+        border.pack(fill="x", pady=(top, 0))
+        inner = tk.Frame(border, bg="white")
+        inner.pack(fill="x", padx=1, pady=1)
+        padded = tk.Frame(inner, bg="white")
+        padded.pack(fill="x", padx=16, pady=14)
+        return padded
 
     def dashboard(self):
         webbrowser.open(f"https://{TRUSTED_HOST}/vendor/printer")
