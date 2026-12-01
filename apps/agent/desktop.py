@@ -51,6 +51,14 @@ class HimmerWindow:
               background=[("active", "#3d2acc"), ("disabled", "#c0b8f8")],
               foreground=[("disabled", "#e0dcff")])
 
+        # ── Window icon (exe file icon + title bar) ───────────
+        try:
+            _ico = (Path(sys._MEIPASS) / "HIMMER.ico") if getattr(sys, "frozen", False) else (Path(__file__).parent / "HIMMER.ico")
+            if _ico.exists():
+                root.iconbitmap(str(_ico))
+        except Exception:
+            pass
+
         # ── Header ────────────────────────────────────────────
         hdr = tk.Frame(root, bg="#0d0d1a", height=66)
         hdr.pack(fill="x")
