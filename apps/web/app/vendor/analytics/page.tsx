@@ -9,24 +9,27 @@ import { StatusPill } from "@/components/StatusPill";
 import type { JobStatus } from "@/components/StatusPill";
 import { JobErrorLog } from "@/components/vendor/JobErrorLog";
 
-type Period = "day" | "week" | "month";
+type Period = "day" | "week" | "month" | "all";
+
+type SummaryStats = {
+  total_prints: number;
+  total_revenue_paise: number;
+  color_prints: number;
+  bw_prints: number;
+  color_revenue_paise: number;
+  bw_revenue_paise: number;
+  total_jobs: number;
+  online_revenue_paise: number;
+  cash_revenue_paise: number;
+  failed_jobs: number;
+  refunded_jobs: number;
+};
 
 type AnalyticsResponse = {
   period: Period;
   since: string;
-  summary: {
-    total_prints: number;
-    total_revenue_paise: number;
-    color_prints: number;
-    bw_prints: number;
-    color_revenue_paise: number;
-    bw_revenue_paise: number;
-    total_jobs: number;
-    online_revenue_paise: number;
-    cash_revenue_paise: number;
-    failed_jobs: number;
-    refunded_jobs: number;
-  };
+  summary: SummaryStats;
+  lifetime: SummaryStats;
   series: Array<{
     bucket: string;
     prints: number;
@@ -58,6 +61,7 @@ const PERIOD_OPTIONS: { label: string; value: Period }[] = [
   { label: "Today", value: "day" },
   { label: "This week", value: "week" },
   { label: "This month", value: "month" },
+  { label: "All time", value: "all" },
 ];
 
 function SkeletonTile() {
@@ -92,6 +96,7 @@ export default function AnalyticsPage() {
   }, [fetchAnalytics, period]);
 
   const s = data?.summary;
+  const lt = data?.lifetime;
   const series = data?.series ?? [];
   const recent = data?.recent ?? [];
 
@@ -137,14 +142,42 @@ export default function AnalyticsPage() {
         </div>
       )}
 
-      {/* Chart */}
-      {loading ? (
+      {/* Lifetime summary bar — shown for day/week/month so vendor always sees all-time numbers */}
+      {!loading && period !== "all" && lt && (
+        <div className="bg-indigo-50 border border-indigo-100 rounded-2xl px-5 py-4">
+          <p className="text-xs font-semibold text-indigo-500 uppercase tracking-wide mb-3">All-time lifetime</p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div>
+              <p className="text-xs text-indigo-400">Total revenue</p>
+              <p className="text-lg font-bold text-indigo-900 tabular-nums">{formatPaise(lt.total_revenue_paise)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-indigo-400">Total prints</p>
+              <p className="text-lg font-bold text-indigo-900 tabular-nums">{lt.total_prints.toLocaleString("en-IN")}</p>
+            </div>
+            <div>
+              <p className="text-xs text-indigo-400">Jobs completed</p>
+              <p className="text-lg font-bold text-indigo-900 tabular-nums">{lt.total_jobs.toLocaleString("en-IN")}</p>
+            </div>
+            <div>
+              <p className="text-xs text-indigo-400">Online / Cash</p>
+              <p className="text-lg font-bold text-indigo-900 tabular-nums">
+                {formatPaise(lt.online_revenue_paise)}{" "}
+                <span className="text-sm font-normal text-indigo-400">/{" "}{formatPaise(lt.cash_revenue_paise)}</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Chart — hidden for all-time since there's no time series */}
+      {period !== "all" && loading ? (
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 h-72 animate-pulse" />
-      ) : series.length === 0 ? (
+      ) : period !== "all" && series.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 p-10 text-center">
           <p className="text-sm text-zinc-400">No paid prints in this window yet.</p>
         </div>
-      ) : (
+      ) : period !== "all" ? (
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 p-6 space-y-4">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <h3 className="text-sm font-semibold text-zinc-700">
@@ -162,7 +195,7 @@ export default function AnalyticsPage() {
           </div>
           <SimpleBarChart data={series} mode={chartMode} height={240} />
         </div>
-      )}
+      ) : null}
 
       {/* Recent jobs table */}
       <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 overflow-hidden">

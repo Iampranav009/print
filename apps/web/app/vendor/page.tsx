@@ -10,22 +10,25 @@ import { createClient } from "@/lib/supabase/client";
 import { JobErrorLog } from "@/components/vendor/JobErrorLog";
 import { VendorPrintQueue } from "@/components/vendor/VendorPrintQueue";
 
+type SummaryStats = {
+  total_prints: number;
+  total_revenue_paise: number;
+  color_prints: number;
+  bw_prints: number;
+  color_revenue_paise: number;
+  bw_revenue_paise: number;
+  total_jobs: number;
+  online_revenue_paise: number;
+  cash_revenue_paise: number;
+  failed_jobs: number;
+  refunded_jobs: number;
+};
+
 type AnalyticsResponse = {
-  period: "day" | "week" | "month";
+  period: "day" | "week" | "month" | "all";
   since: string;
-  summary: {
-    total_prints: number;
-    total_revenue_paise: number;
-    color_prints: number;
-    bw_prints: number;
-    color_revenue_paise: number;
-    bw_revenue_paise: number;
-    total_jobs: number;
-    online_revenue_paise: number;
-    cash_revenue_paise: number;
-    failed_jobs: number;
-    refunded_jobs: number;
-  };
+  summary: SummaryStats;
+  lifetime: SummaryStats;
   series: Array<{
     bucket: string;
     prints: number;
@@ -364,6 +367,7 @@ export default function VendorOverviewPage() {
   const qrUrl = shopId ? `${origin}/s/${shopId}` : "";
 
   const summary = analytics?.summary;
+  const lifetime = analytics?.lifetime;
   const recent = analytics?.recent ?? [];
   const liveJobs = recent.filter((job) =>
     ["dispatched", "printing", "awaiting_release"].includes(job.status)
@@ -435,6 +439,34 @@ export default function VendorOverviewPage() {
           subline="dispatched · printing · ready"
         />
       </div>
+
+      {/* Lifetime stats strip */}
+      {lifetime && (
+        <div className="bg-indigo-50 border border-indigo-100 rounded-2xl px-5 py-4">
+          <p className="text-xs font-semibold text-indigo-500 uppercase tracking-wide mb-3">All-time lifetime</p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div>
+              <p className="text-xs text-indigo-400">Total revenue</p>
+              <p className="text-xl font-bold text-indigo-900 tabular-nums">{formatPaise(lifetime.total_revenue_paise)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-indigo-400">Total prints</p>
+              <p className="text-xl font-bold text-indigo-900 tabular-nums">{lifetime.total_prints.toLocaleString("en-IN")}</p>
+            </div>
+            <div>
+              <p className="text-xs text-indigo-400">Jobs completed</p>
+              <p className="text-xl font-bold text-indigo-900 tabular-nums">{lifetime.total_jobs.toLocaleString("en-IN")}</p>
+            </div>
+            <div>
+              <p className="text-xs text-indigo-400">Online / Cash</p>
+              <p className="text-xl font-bold text-indigo-900 tabular-nums">
+                {formatPaise(lifetime.online_revenue_paise)}{" "}
+                <span className="text-sm font-normal text-indigo-400">/ {formatPaise(lifetime.cash_revenue_paise)}</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {shopId && <VendorPrintQueue shopId={shopId} />}
 

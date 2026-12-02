@@ -7,17 +7,7 @@
 import { NextRequest } from "next/server";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { getSupabase } from "@/lib/supabase";
-
-const PLATFORM_FEE_BPS = 200; // 2.00%
-
-const PAID_STATUSES = [
-  "paid",
-  "dispatched",
-  "printing",
-  "awaiting_release",
-  "released",
-  "printed",
-];
+import { getVendorPayoutBalance } from "@/lib/payout-balance";
 
 async function getVendorShop() {
   const authed = await createServerSupabase();
@@ -40,107 +30,115 @@ export async function GET(_req: NextRequest) {
 
   const supabase = getSupabase();
 
-  // Compute lifetime gross revenue and already-requested totals so the UI can
-  // show the vendor how much is available to withdraw.
-  const [{ data: jobs }, { data: requests }, { data: bank }] = await Promise.all([
-    supabase
-      .from("print_jobs")
-      .select("price_paise, status, payment_method")
-      .eq("shop_id", gate.shop!.id)
-      .in("status", PAID_STATUSES),
-    supabase
-      .from("payout_requests")
-      .select("*")
-      .eq("shop_id", gate.shop!.id)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("vendor_bank_details")
-      .select("shop_id, verified")
-      .eq("shop_id", gate.shop!.id)
-      .maybeSingle(),
-  ]);
-
-  const online_collection_paise = (jobs ?? []).filter((j) => j.payment_method !== "cash").reduce((sum, j) => sum + (j.price_paise as number), 0);
-  const cash_collection_paise = (jobs ?? []).filter((j) => j.payment_method === "cash").reduce((sum, j) => sum + (j.price_paise as number), 0);
-  const gross_revenue_paise = online_collection_paise + cash_collection_paise;
-  const platform_fee_paise = Math.floor((online_collection_paise * PLATFORM_FEE_BPS) / 10_000);
-  const lifetime_available_paise = Math.max(0, online_collection_paise - platform_fee_paise);
-
-  const requested_or_paid_paise = (requests ?? [])
-    .filter((r) => ["pending", "approved", "paid"].includes(r.status as string))
-    .reduce((sum, r) => sum + (r.net_payout_paise as number), 0);
-
-  const available_paise = Math.max(0, lifetime_available_paise - requested_or_paid_paise);
-
-  return Response.json({
-    shop_id: gate.shop!.id,
-    platform_fee_bps: PLATFORM_FEE_BPS,
-    gross_revenue_paise,
-    online_collection_paise,
-    cash_collection_paise,
-    lifetime_available_paise,
-    already_requested_paise: requested_or_paid_paise,
-    available_paise,
-    has_bank: !!bank,
-    bank_verified: bank?.verified ?? false,
-    requests: requests ?? [],
-  });
+  try {
+    const balance = await getVendorPayoutBalance(supabase, gate.shop!.id);
+    return Response.json({
+      shop_id: gate.shop!.id,
+      ...balance,
+    });
+  } catch (err) {
+    console.error("[vendor/payouts] GET failed:", err);
+    return Response.json({ error: "Could not load payout balance" }, { status: 500 });
+  }
 }
 
 interface CreateBody {
-  amount_paise?: number;
-  note?: string;
+  amount_paise?: unknown;
+  note?: unknown;
 }
 
 export async function POST(req: NextRequest) {
   const gate = await getVendorShop();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
-  const body = (await req.json()) as CreateBody;
-  const amount = Number(body.amount_paise);
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return Response.json({ error: "amount_paise must be a positive number" }, { status: 400 });
+  let body: CreateBody;
+  try {
+    body = (await req.json()) as CreateBody;
+  } catch {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
+
+  const amount = body.amount_paise;
+  if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) {
+    return Response.json(
+      { error: "amount_paise must be a positive safe integer" },
+      { status: 400 }
+    );
+  }
+
+  const note =
+    typeof body.note === "string" && body.note.trim().length > 0
+      ? body.note.trim().slice(0, 500)
+      : null;
 
   const supabase = getSupabase();
 
-  // Re-check payout details exist AND are verified so we don't accept a
-  // request we can't fulfil — and don't wire money to an unvetted account.
-  const { data: bank } = await supabase
-    .from("vendor_bank_details")
-    .select("shop_id, verified")
-    .eq("shop_id", gate.shop!.id)
-    .maybeSingle();
-  if (!bank) {
+  let balance: Awaited<ReturnType<typeof getVendorPayoutBalance>>;
+  try {
+    balance = await getVendorPayoutBalance(supabase, gate.shop!.id);
+  } catch (err) {
+    console.error("[vendor/payouts] balance check failed:", err);
+    return Response.json({ error: "Could not verify payout balance" }, { status: 500 });
+  }
+
+  if (!balance.has_bank) {
     return Response.json(
       { error: "Add payout details before requesting a payout" },
       { status: 400 }
     );
   }
-  if (!bank.verified) {
+  if (!balance.bank_verified) {
     return Response.json(
       { error: "Payout details are pending admin verification — payouts unlock once verified" },
       { status: 403 }
     );
   }
+  if (amount > balance.available_paise) {
+    return Response.json(
+      {
+        error: "Requested amount exceeds available balance",
+        available_paise: balance.available_paise,
+      },
+      { status: 400 }
+    );
+  }
 
-  const platform_fee_paise = Math.floor((amount * PLATFORM_FEE_BPS) / 10_000);
-  const net_payout_paise = amount - platform_fee_paise;
+  const { data, error } = await supabase.rpc("create_vendor_payout_request", {
+    p_shop_id: gate.shop!.id,
+    p_requested_by: gate.user!.id,
+    p_amount_paise: amount,
+    p_note: note,
+  });
 
-  const { data, error } = await supabase
-    .from("payout_requests")
-    .insert({
-      shop_id: gate.shop!.id,
-      requested_by: gate.user!.id,
-      amount_paise: amount,
-      platform_fee_paise,
-      net_payout_paise,
-      note: body.note?.trim() || null,
-      status: "pending",
-    })
-    .select()
-    .single();
+  if (error) {
+    const msg = error.message || "";
+    if (msg.includes("INSUFFICIENT_BALANCE")) {
+      return Response.json(
+        { error: "Requested amount exceeds available balance" },
+        { status: 409 }
+      );
+    }
+    if (msg.includes("BANK_NOT_FOUND")) {
+      return Response.json(
+        { error: "Add payout details before requesting a payout" },
+        { status: 400 }
+      );
+    }
+    if (msg.includes("BANK_NOT_VERIFIED")) {
+      return Response.json(
+        { error: "Payout details are pending admin verification — payouts unlock once verified" },
+        { status: 403 }
+      );
+    }
+    if (msg.includes("INVALID_AMOUNT")) {
+      return Response.json(
+        { error: "amount_paise must be a positive safe integer" },
+        { status: 400 }
+      );
+    }
+    console.error("[vendor/payouts] RPC failed:", error);
+    return Response.json({ error: "Could not create payout request" }, { status: 500 });
+  }
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
   return Response.json({ request: data });
 }

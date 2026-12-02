@@ -4,6 +4,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { safeAuthNext } from "@/lib/auth-navigation";
 
 export async function proxy(req: NextRequest) {
   const requestHeaders = new Headers(req.headers);
@@ -77,13 +78,15 @@ export async function proxy(req: NextRequest) {
   }
 
   // Vendor login route handling
-  const isVendorLogin = pathname === "/vendor/login" || pathname.startsWith("/vendor/login");
+  const isVendorLogin = pathname === "/vendor/login" || pathname.startsWith("/vendor/login/");
   if (isVendorLogin) {
     if (authenticated) {
-      const next = req.nextUrl.searchParams.get("next") || "/vendor";
+      const safeNext = safeAuthNext(req.nextUrl.searchParams.get("next"), "/vendor");
+      const parsed = new URL(safeNext, req.nextUrl.origin);
       const redirectUrl = req.nextUrl.clone();
-      redirectUrl.pathname = next.startsWith("/") ? next.split("?")[0] : "/vendor";
-      redirectUrl.search = next.includes("?") ? "?" + next.split("?")[1] : "";
+      redirectUrl.pathname = parsed.pathname;
+      redirectUrl.search = parsed.search;
+      redirectUrl.hash = parsed.hash;
       return createRedirect(redirectUrl);
     }
     return res;
@@ -109,10 +112,12 @@ export async function proxy(req: NextRequest) {
   }
 
   if (pathname === "/login" && authenticated) {
-    const next = req.nextUrl.searchParams.get("next") || "/app/print";
+    const safeNext = safeAuthNext(req.nextUrl.searchParams.get("next"), "/app/print");
+    const parsed = new URL(safeNext, req.nextUrl.origin);
     const redirectUrl = req.nextUrl.clone();
-    redirectUrl.pathname = next.startsWith("/") ? next.split("?")[0] : "/app/print";
-    redirectUrl.search = next.includes("?") ? "?" + next.split("?")[1] : "";
+    redirectUrl.pathname = parsed.pathname;
+    redirectUrl.search = parsed.search;
+    redirectUrl.hash = parsed.hash;
     return createRedirect(redirectUrl);
   }
 

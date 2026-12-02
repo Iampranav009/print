@@ -4,11 +4,73 @@ import base64
 import ctypes
 from ctypes import wintypes
 import json
+import logging
 import os
 from pathlib import Path
+import subprocess
 import sys
 
+log = logging.getLogger("printbuddy-agent")
+
 CONFIG_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".config"))) / "HIMMER"
+
+_ES_CONTINUOUS = 0x80000000
+_ES_SYSTEM_REQUIRED = 0x00000001
+
+
+def set_keep_awake(enabled: bool) -> bool:
+    """Prevent or allow Windows sleep/hibernate while the agent is running."""
+    if sys.platform != "win32":
+        return False
+    try:
+        fn = ctypes.windll.kernel32.SetThreadExecutionState
+        fn.argtypes = [wintypes.DWORD]
+        fn.restype = wintypes.DWORD
+        flags = (_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED) if enabled else _ES_CONTINUOUS
+        return bool(fn(flags))
+    except Exception as exc:
+        log.warning("Could not update Windows keep-awake state: %s", exc)
+        return False
+
+
+def restrict_dir_acl(directory: Path) -> None:
+    """Restrict directory permissions to the current Windows user and SYSTEM."""
+    if sys.platform != "win32":
+        return
+    username = os.environ.get("USERNAME", "")
+    domain = os.environ.get("USERDOMAIN", "")
+    principal = f"{domain}\\{username}" if (domain and username) else username
+    if not principal:
+        return
+    try:
+        result = subprocess.run(
+            [
+                "icacls.exe",
+                str(directory),
+                "/inheritance:r",
+                "/grant:r",
+                f"{principal}:(OI)(CI)F",
+                "SYSTEM:(OI)(CI)F",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if result.returncode != 0:
+            log.warning("Could not restrict ACL on %s: %s", directory, result.stderr.strip() or result.stdout.strip())
+    except Exception as exc:
+        log.warning("Could not restrict ACL on %s: %s", directory, exc)
+
+
+def ensure_config_dir(path: Path | None = None) -> Path:
+    """Create the agent config directory and lock down its ACL on creation."""
+    target = path or CONFIG_DIR
+    created = not target.exists()
+    target.mkdir(parents=True, exist_ok=True)
+    if created:
+        restrict_dir_acl(target)
+    return target
 
 
 class Blob(ctypes.Structure):
@@ -43,7 +105,7 @@ def load_settings() -> dict:
 
 
 def save_settings(settings: dict) -> None:
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_config_dir(CONFIG_DIR)
     data = dict(settings)
     if sys.platform == "win32" and data.get("AGENT_TOKEN"):
         data["AGENT_TOKEN_DPAPI"] = base64.b64encode(crypt(data.pop("AGENT_TOKEN").encode())).decode("ascii")

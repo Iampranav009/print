@@ -1,4 +1,5 @@
 import { getSupabase } from "@/lib/supabase";
+import { requireAdmin } from "@/lib/admin";
 import type { PrinterCapabilities } from "@printbuddy/shared";
 import { NextRequest } from "next/server";
 
@@ -17,6 +18,11 @@ const FULL_DEFAULT: PrinterCapabilities = {
 };
 
 export async function POST(req: NextRequest) {
+  const gate = await requireAdmin();
+  if (gate.error) {
+    return Response.json({ error: gate.error }, { status: gate.status });
+  }
+
   const body = await req.json();
   const { shopId, action, capabilities } = body as {
     shopId: string;

@@ -1,7 +1,13 @@
 import { getSupabase } from "@/lib/supabase";
+import { requireAdmin } from "@/lib/admin";
 import { NextRequest } from "next/server";
 
 export async function POST(req: NextRequest) {
+  const gate = await requireAdmin();
+  if (gate.error) {
+    return Response.json({ error: gate.error }, { status: gate.status });
+  }
+
   const body = await req.json();
   const {
     shopId,

@@ -1,52 +1,54 @@
-import { headers } from "next/headers";
-import { PrinterClient } from "./printer-client";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { getVendorPrinterData, getVendorShopId } from "@/lib/vendor-server";
+import { PrinterClient, type PrinterClientProps } from "./printer-client";
 
 export default async function VendorPrinterPage() {
-  const headersList = await headers();
-  const host = headersList.get("host") ?? "localhost:3000";
-  const protocol = host.startsWith("localhost") ? "http" : "https";
+  const authed = await createClient();
+  const {
+    data: { user },
+  } = await authed.auth.getUser();
 
-  let initialData = {
-    shop: { id: "", name: "Shop", virtual_mode: true },
-    printer: null,
-    status: {
-      mode: "test" as "test" | "real",
-      online: true,
-      last_seen_at: null as string | null,
-      heartbeat_window_seconds: 90,
-    },
-  };
-
-  try {
-    const res = await fetch(`${protocol}://${host}/api/vendor/printer`, {
-      headers: {
-        cookie: headersList.get("cookie") ?? "",
-      },
-      cache: "no-store",
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      initialData = {
-        shop: data.shop ?? initialData.shop,
-        printer: {
-          ...(data.printer ?? null),
-          discovered_printers: data.discovered_printers ?? [],
-          discovered_at: data.discovered_at ?? null,
-        },
-        status: {
-          mode: data.status?.mode ?? (data.shop?.virtual_mode ? "test" : "real"),
-          online: !!data.status?.online,
-          last_seen_at: data.status?.last_seen_at ?? null,
-          heartbeat_window_seconds: data.status?.heartbeat_window_seconds ?? 90,
-        },
-        soundSettings: data.soundSettings ?? { enabled: false, language: "en", volume: 80 },
-        agent: data.agent ?? null,
-      } as typeof initialData;
-    }
-  } catch {
-    // Network / build fallback
+  if (!user) {
+    redirect("/vendor/login?next=/vendor/printer");
   }
+
+  const shopId = await getVendorShopId(user.id);
+  if (!shopId) {
+    redirect("/vendor/onboarding");
+  }
+
+  const data = await getVendorPrinterData(shopId);
+
+  const initialData: PrinterClientProps["initialData"] = {
+    shop: data.shop,
+    printer: data.printer
+      ? {
+          ...data.printer,
+          mode: (data.printer.mode === "test" || data.printer.mode === "real"
+            ? data.printer.mode
+            : data.shop.virtual_mode
+            ? "test"
+            : "real") as "test" | "real",
+          connection_type:
+            (data.printer.connection_type as "wifi" | "usb" | "network" | null) ?? null,
+          online: !!data.printer.online,
+          discovered_printers: data.discovered_printers,
+          discovered_at: data.discovered_at,
+        }
+      : null,
+    status: {
+      mode: data.status.mode,
+      online: !!data.status.online,
+      agent_connected: data.status.agent_connected,
+      last_seen_at: data.status.last_seen_at,
+      heartbeat_window_seconds: data.status.heartbeat_window_seconds,
+    },
+    soundSettings: data.soundSettings,
+    agent: data.agent,
+    discovered_printers: data.discovered_printers,
+    discovered_at: data.discovered_at,
+  };
 
   return <PrinterClient initialData={initialData} />;
 }

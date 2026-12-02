@@ -1,4 +1,5 @@
 import { getSupabase } from "@/lib/supabase";
+import { requireAdmin } from "@/lib/admin";
 import { PDFDocument } from "pdf-lib";
 import { computePrice, parsePageRange } from "@/lib/pricing";
 import type { PrintOptions, Pricing } from "@printbuddy/shared";
@@ -6,7 +7,7 @@ import { NextRequest } from "next/server";
 import crypto from "crypto";
 
 function isTestMode(): boolean {
-  return process.env.CASHFREE_ENV === "sandbox";
+  return process.env.NODE_ENV !== "production" && process.env.CASHFREE_ENV === "sandbox";
 }
 
 function makeMinimalPdf(): Uint8Array {
@@ -28,9 +29,14 @@ startxref
 }
 
 export async function POST(req: NextRequest) {
+  const gate = await requireAdmin();
+  if (gate.error) {
+    return Response.json({ error: gate.error }, { status: gate.status });
+  }
+
   if (!isTestMode()) {
     return Response.json(
-      { error: "Simulate endpoints are only available in Cashfree sandbox mode" },
+      { error: "Simulate endpoints are only available in non-production Cashfree sandbox mode" },
       { status: 403 }
     );
   }
