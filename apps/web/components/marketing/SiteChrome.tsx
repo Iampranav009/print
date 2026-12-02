@@ -1,11 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
-import {
-  ArrowUpRight, Menu,
-  Store, Download, IndianRupee,
-  HelpCircle, BookOpen, MessageCircle, Activity,
-  Instagram, Youtube, Linkedin, FileText, Shield,
-} from "lucide-react";
+import { ArrowUpRight, HelpCircle, Instagram, Linkedin, MessageCircle, Menu, Store, Youtube } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import type { ReactNode } from "react";
 
@@ -36,21 +31,16 @@ export function SiteFooter() {
           <div className="hm-footer-brand-col">
             <Brand light large />
             <p className="hm-footer-tagline">The easy printing platform for students,<br />professionals and businesses in India.</p>
-            <span className="hm-footer-location">Upload, pay via UPI, and pick up from a nearby print shop — hassle-free.</span>
+            <span className="hm-footer-location">Upload, pay via UPI, and pick up from a nearby print shop.</span>
           </div>
           <div className="hm-footer-nav-cols">
             <FooterCol heading="For print shops" links={[
-              { label: "Partner portal", href: "/vendor/login", icon: <Store size={14} /> },
-              { label: "Download print agent", href: "/vendor/agent-download", icon: <Download size={14} /> },
-              { label: "Pricing", href: "/for-vendors#pricing", icon: <IndianRupee size={14} /> },
+              { label: "Partner sign in", href: "/vendor/login", icon: <Store size={14} /> },
               { label: "Connect my shop", href: "/for-vendors#waitlist", icon: <ArrowUpRight size={14} /> },
-              { label: "Go live in 6 steps", href: "/for-vendors#install", icon: <Download size={14} /> },
             ]} />
             <FooterCol heading="Help" links={[
-              { label: "Help center", href: "/support", icon: <HelpCircle size={14} /> },
-              { label: "Guides", href: "/#how-it-works", icon: <BookOpen size={14} /> },
+              { label: "Help centre", href: "/support", icon: <HelpCircle size={14} /> },
               { label: "Contact support", href: "/support#printing", icon: <MessageCircle size={14} /> },
-              { label: "Status", href: "/support", icon: <Activity size={14} /> },
             ]} />
           </div>
         </div>
@@ -58,14 +48,7 @@ export function SiteFooter() {
 
       <div className="hm-footer-giant" aria-hidden="true">
         <div className="hm-wrap hm-footer-giant-inner">
-          <Image
-            src="/himmer-symbol.png"
-            alt=""
-            width={200}
-            height={200}
-            className="hm-footer-symbol"
-            aria-hidden
-          />
+          <Image src="/himmer-symbol.png" alt="" width={200} height={200} className="hm-footer-symbol" aria-hidden />
           <span className="hm-footer-wordmark">HIMMER</span>
         </div>
       </div>
@@ -74,11 +57,11 @@ export function SiteFooter() {
         <div className="hm-footer-bottom">
           <span>© {new Date().getFullYear()} HIMMER</span>
           <div className="hm-footer-legal">
-            <Link href="/terms">Terms of Service</Link>
-            <Link href="/privacy">Privacy Policy</Link>
-            <Link href="/refund">Refund &amp; Cancellation</Link>
-            <Link href="/vendor/terms">Partner Agreement</Link>
-            <Link href="/vendor/privacy">Partner Privacy</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/refund">Refunds</Link>
+            <Link href="/vendor/terms">Partner terms</Link>
+            <Link href="/vendor/privacy">Partner privacy</Link>
           </div>
           <div className="hm-footer-social">
             <Link href="https://instagram.com/himmer.in" aria-label="Instagram"><Instagram size={16} /></Link>

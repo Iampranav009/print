@@ -1,25 +1,101 @@
-"use client";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Check, FileText, Printer, QrCode, SlidersHorizontal, Smartphone } from "lucide-react";
+import {
+  ArrowRight, ArrowUpRight, Check, FileText, IndianRupee, Lock, MonitorCheck, Plus, Printer,
+  QrCode, SlidersHorizontal, Smartphone, Store, Wallet,
+} from "lucide-react";
 import { SiteHeader, SiteFooter } from "./SiteChrome";
-import WaitlistForm from "./WaitlistForm";
+import { LaunchFilm } from "./LaunchFilm";
+import { RevealObserver } from "./VendorInteractive";
 import { printFaqs } from "./faq-data";
 
+const proof = [
+  [Smartphone, "Made for your phone"],
+  [SlidersHorizontal, "Your print, your settings"],
+  [IndianRupee, "Pay with UPI"],
+  [Printer, "Your neighbourhood shop"],
+] as const;
+
+const steps = [
+  [QrCode, "Scan the QR", "Open the shop's code with your camera. No app to install."],
+  [FileText, "Upload and choose", "Pick your pages, copies and colour."],
+  [Wallet, "Pay with UPI", "See the exact total before you pay."],
+  [Printer, "Collect your print", "Show your 4-digit code at the printer."],
+] as const;
+
+const shopPoints = [
+  [MonitorCheck, "No new hardware"],
+  [Lock, "Paid before you print"],
+  [SlidersHorizontal, "Your own rates"],
+] as const;
+
+function Reveal({ children, d = 0, className = "" }: { children: React.ReactNode; d?: number; className?: string }) {
+  return <div className={`hm-reveal ${className}`} style={{ ["--d" as string]: `${d}ms` }}>{children}</div>;
+}
+
 export function Homepage() {
-  return <div className="hm-site" id="top"><SiteHeader /><main id="main-content">
-    <section className="hm-hero hm-wrap"><div className="hm-hero-copy"><p className="hm-eyebrow"><span /> YOUR EVERYDAY PRINT, SIMPLIFIED</p><h1>From your phone.<br />To the page.<br /><em>Just like that.</em></h1><p className="hm-lead">Class notes, a last-minute form, your next big idea. Get it printed at a local shop, with a few taps on your phone.</p><div className="hm-actions"><Link href="/app/print" className="hm-button">Print a document <ArrowUpRight size={19} /></Link><Link href="/for-vendors" className="hm-text-link">I run a print shop <ArrowRight size={17} /></Link></div><div className="hm-hero-assurance"><span><Check size={15} /> No app download</span><span><Check size={15} /> Price before payment</span></div></div><figure className="hm-hero-visual"><Image src="/images/brand/himmer-print-flow.png" alt="A phone scanning a shop QR code next to a printer" width={1344} height={768} priority sizes="(max-width: 800px) 100vw, 50vw" /><figcaption><span className="hm-caption-icon"><QrCode size={22} /></span><span><strong>Your local printer. Now connected.</strong><small>Scan the shop QR to get started.</small></span><ArrowUpRight size={20} /></figcaption><span className="hm-photo-label">PHONE → PAPER</span></figure></section>
-    <div className="hm-proof"><div className="hm-wrap"><span>One simple way to print.</span><span><Smartphone size={18} /> Made for your phone</span><span><SlidersHorizontal size={18} /> Your print, your settings</span><span><Printer size={18} /> Your neighbourhood shop</span></div></div>
-    <section id="how-it-works" className="hm-section hm-wrap"><div className="hm-section-heading"><div><p className="hm-eyebrow">01 / A BETTER EVERYDAY ROUTINE</p><h2>A few taps.<br />A fresh stack of pages.</h2></div><p>Skip sending files back and forth.<br />Keep the whole order on your phone.</p></div><ol className="hm-steps">{[
-      ["Scan the QR", "At the shop, scan its HIMMER code. Your browser takes it from there.", QrCode],
-      ["Make it yours", "Upload your document. Pick the pages, copies and print settings you need.", FileText],
-      ["Pay with clarity", "Check the total, then pay securely with UPI. No guessing at the counter.", Smartphone],
-      ["Pick up your print", "Follow your order status and the release instructions when you’re at the printer.", Printer],
-    ].map(([title, description, Icon], i) => { const StepIcon = Icon as typeof Printer; return <li key={String(title)}><div className="hm-step-top"><span>0{i + 1}</span><StepIcon size={23} strokeWidth={1.5} /></div><h3>{String(title)}</h3><p>{String(description)}</p></li>; })}</ol></section>
-    <section id="for-shops" className="hm-shop-section"><div className="hm-wrap hm-shop-grid"><div className="hm-order-sheet" aria-label="Illustration of the print order workflow"><div className="hm-sheet-heading"><span>THE HIMMER WAY</span><Printer size={24} /></div><div className="hm-paper-stack"><span className="hm-paper-label">A clearer counter.</span><h3>Every order.<br />In one place.</h3><div className="hm-order-row"><FileText size={19}/><span>Document received<small>Print options selected by the customer</small></span><Check size={18}/></div><div className="hm-order-row"><SlidersHorizontal size={19}/><span>Your shop’s pricing<small>A clear total before payment</small></span><Check size={18}/></div><div className="hm-order-row"><Printer size={19}/><span>Ready for the queue<small>Track progress in your dashboard</small></span><ArrowRight size={18}/></div><p className="hm-sheet-note">Workflow illustration · No customer data</p></div><div className="hm-sheet-bottom">EXISTING PC + PRINTER + HIMMER <ArrowUpRight size={18}/></div></div><div className="hm-shop-copy"><p className="hm-eyebrow">02 / MADE FOR PRINT SHOPS</p><h2>Your equipment.<br />A better way<br />to take orders.</h2><p className="hm-lead">You know printing. We make receiving the order simpler. Connect your existing PC and printer, and give customers a direct way to send work to your shop.</p><ul className="hm-check-list"><li><Check size={18}/> Set your own print rates</li><li><Check size={18}/> See orders and payment status together</li><li><Check size={18}/> Keep your existing shop setup</li></ul><Link href="/for-vendors" className="hm-button">See how shops join <ArrowUpRight size={18}/></Link><p className="hm-small">Shop onboarding is guided by our team.</p></div></div></section>
-    <section id="waitlist" className="hm-section hm-waitlist-section"><div className="hm-wrap hm-waitlist-grid"><div className="hm-waitlist-copy"><p className="hm-eyebrow">03 / GET STARTED</p><h2>Bring HIMMER<br />to your shop.</h2><p className="hm-lead">Fill in the form and we’ll reach out to walk you through setup. No new hardware needed — just your existing printer and a PC.</p><ul className="hm-check-list"><li><Check size={18}/> Free to get started</li><li><Check size={18}/> We set it up with you</li><li><Check size={18}/> Your existing equipment</li></ul></div><WaitlistForm /></div></section>
-    <section className="hm-faq-section"><div className="hm-wrap hm-faq-grid"><div><p className="hm-eyebrow">GOOD TO KNOW</p><h2>A little clarity<br />before you print.</h2><Link href="/support" className="hm-text-link">Visit the help centre <ArrowUpRight size={18}/></Link></div><div className="hm-faq-list">{printFaqs.map(({q,a}) => <details key={q}><summary>{q}<span aria-hidden="true">+</span></summary><p>{a}</p></details>)}</div></div></section>
-    <section className="hm-wrap hm-final"><p className="hm-eyebrow">LESS FRICTION. MORE PRINTING.</p><h2>Good things start<br />with a fresh page.</h2><Link href="/app/print" className="hm-button">Let’s print something <ArrowUpRight size={20}/></Link></section>
+  return <div className="hm-site hp" id="top"><RevealObserver /><SiteHeader /><main id="main-content">
+
+    <div className="hp-hero-wrap">
+      <section className="hp-hero hm-wrap">
+        <div className="hp-hero-copy">
+          <h1>From your phone.<br />To the page.<br /><em>Just like that.</em></h1>
+          <p className="hp-lead">Upload a document, see the exact price, pay with UPI and collect it at a shop near you.</p>
+          <div className="hp-actions">
+            <Link href="/app/print" className="hp-cta">Print a document <span><ArrowUpRight size={20} strokeWidth={2.4} /></span></Link>
+            <Link href="/for-vendors" className="hp-link">I run a print shop <ArrowRight size={18} /></Link>
+          </div>
+          <ul className="hp-checks"><li><i><Check size={13} strokeWidth={3.2} /></i>No app download</li><li><i><Check size={13} strokeWidth={3.2} /></i>Price before payment</li><li><i><Check size={13} strokeWidth={3.2} /></i>Pay with UPI</li></ul>
+        </div>
+        <figure className="hp-visual">
+          <Image src="/images/brand/himmer-print-flow.png" alt="A phone scanning a shop QR code next to a printer" width={1344} height={768} priority sizes="(max-width: 900px) 100vw, 50vw" />
+          <div className="hp-chip hp-chip-a" aria-hidden="true"><span className="hp-chip-ico"><Lock size={16} /></span><span><strong>Price locked</strong><small>₹36.00 · 12 pages</small></span></div>
+          <div className="hp-chip hp-chip-b" aria-hidden="true"><span className="hp-chip-ico"><Printer size={16} /></span><span><strong>Printing now</strong><small>Show your code</small></span></div>
+          <figcaption><span className="hp-cap-ico"><QrCode size={22} /></span><span><strong>Your local printer. Now connected.</strong><small>Scan the shop QR to start.</small></span></figcaption>
+        </figure>
+      </section>
+    </div>
+
+    <div className="hm-wrap"><ul className="hp-proof">{proof.map(([Icon, label]) => <li key={label}><span><Icon size={22} strokeWidth={2} /></span>{label}</li>)}</ul></div>
+
+    <LaunchFilm />
+
+    <section id="how-it-works" className="hp-section hm-wrap">
+      <Reveal><div className="hp-head"><p className="hp-eyebrow"><span /> HOW IT WORKS</p><h2>A few taps.<br />A fresh stack of pages.</h2></div></Reveal>
+      <ol className="hp-steps">{steps.map(([Icon, title, text], i) => <li key={title} className="hm-reveal" style={{ ["--d" as string]: `${i * 80}ms` }}><span className="hp-step-no">0{i + 1}</span><span className="hp-tile"><Icon size={26} strokeWidth={2} /></span><h3>{title}</h3><p>{text}</p></li>)}</ol>
+    </section>
+
+    <section id="for-shops" className="hm-wrap hp-shops-wrap">
+      <Reveal className="hp-shops">
+        <div className="hp-shops-copy">
+          <p className="hp-eyebrow hp-eyebrow-light"><span /> FOR PRINT SHOPS</p>
+          <h2>Run a print shop?<br />Bring it online.</h2>
+          <p>Use the PC and printer you already have. Free to join.</p>
+          <ul>{shopPoints.map(([Icon, label]) => <li key={label}><span><Icon size={18} /></span>{label}</li>)}</ul>
+          <Link href="/for-vendors" className="hp-cta hp-cta-light">See how shops join <span><ArrowUpRight size={20} strokeWidth={2.4} /></span></Link>
+        </div>
+        <div className="hp-shops-art" aria-hidden="true">
+          <div className="hp-glass"><span><FileText size={20} /></span><p><strong>Document received</strong><small>Options chosen by the customer</small></p><Check size={20} /></div>
+          <div className="hp-glass"><span><IndianRupee size={20} /></span><p><strong>Paid by UPI</strong><small>Confirmed before printing</small></p><Check size={20} /></div>
+          <div className="hp-glass hp-glass-live"><span><Store size={20} /></span><p><strong>Ready in your queue</strong><small>Printing now</small></p><i /></div>
+        </div>
+      </Reveal>
+    </section>
+
+    <section className="hp-section hm-wrap hp-faq">
+      <Reveal><div className="hp-head"><p className="hp-eyebrow"><span /> GOOD TO KNOW</p><h2>Quick answers.</h2><Link href="/support" className="hp-link">Visit the help centre <ArrowUpRight size={18} /></Link></div></Reveal>
+      <Reveal d={100}><div className="hp-faq-list">{printFaqs.map(({ q, a }) => <details key={q}><summary>{q}<span aria-hidden="true"><Plus size={18} strokeWidth={2.4} /></span></summary><p>{a}</p></details>)}</div></Reveal>
+    </section>
+
+    <section className="hm-wrap hp-final-wrap">
+      <Reveal className="hp-final">
+        <h2>Scan. Pay. Print.</h2>
+        <p>Your next print is a few taps away.</p>
+        <Link href="/app/print" className="hp-cta hp-cta-light">Start printing <span><ArrowUpRight size={20} strokeWidth={2.4} /></span></Link>
+        <Printer className="hp-final-ico" size={260} strokeWidth={1} aria-hidden="true" />
+      </Reveal>
+    </section>
+
   </main><SiteFooter /></div>;
 }
 

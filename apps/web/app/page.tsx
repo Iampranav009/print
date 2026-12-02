@@ -14,6 +14,7 @@ export const metadata: Metadata = {
 
 export default function LandingPage() {
   const jsonLd = {"@context": "https://schema.org", "@graph": [
+    {"@type": "VideoObject", name: "HIMMER launch film: print from your phone", description: "How HIMMER works: scan a shop QR code, upload your document, pay by UPI and collect your print.", thumbnailUrl: `${siteUrl}/videos/himmer-launch-film-poster.jpg`, contentUrl: `${siteUrl}/videos/himmer-launch-film.mp4`, uploadDate: "2026-11-18", duration: "PT1M32S", inLanguage: "en-IN"},
     {"@type": "FAQPage", mainEntity: printFaqs.map(({q,a}) => ({"@type": "Question", name: q, acceptedAnswer: {"@type": "Answer", text: a}}))},
   ]};
   return <><script type="application/ld+json" dangerouslySetInnerHTML={{__html: JSON.stringify(jsonLd).replace(/</g, "\\u003c")}}/><Homepage /></>;

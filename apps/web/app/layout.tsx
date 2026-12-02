@@ -7,6 +7,7 @@ import { orgSchema, websiteSchema } from "@/components/seo/schemas";
 import "./globals.css";
 import "./marketing.css";
 import "./partner.css";
+import "./home.css";
 
 const manrope = Manrope({ subsets: ["latin"], display: "swap", variable: "--font-himmer" });
 
