@@ -8,9 +8,14 @@ import queue
 import sys
 import threading
 import tempfile
+import ctypes
 import tkinter as tk
 from tkinter import messagebox
 import customtkinter as ctk
+
+# Prevent Windows sleep/hibernate while the agent is running.
+_ES_CONTINUOUS    = 0x80000000
+_ES_SYSTEM_REQUIRED = 0x00000001
 import webbrowser
 import requests
 from local_settings import CONFIG_DIR, load_settings, save_settings
@@ -650,6 +655,7 @@ class HimmerWindow:
             return
         if self.tray:
             self.tray.stop()
+        ctypes.windll.kernel32.SetThreadExecutionState(_ES_CONTINUOUS)  # release keep-awake
         self.root.destroy()
 
 
@@ -664,6 +670,7 @@ def main():
             "printers": get_discovered_printers(),
             "test_pdf": make_test_page().startswith(b"%PDF")}), encoding="utf-8")
         return
+    ctypes.windll.kernel32.SetThreadExecutionState(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED)
     ctk.set_appearance_mode("light")
     root = ctk.CTk()
     app = HimmerWindow(root, background="--background" in sys.argv)
