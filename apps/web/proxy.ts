@@ -92,7 +92,8 @@ export async function proxy(req: NextRequest) {
   // Customer app + vendor portal + admin dashboard all need a signed-in
   // user. Middleware just checks presence — role/admin allowlist is
   // enforced by the layouts and API routes themselves.
-  if ((pathname === "/vendor" || pathname.startsWith("/vendor/")) && !authenticated) {
+  const isPublicVendorPage = pathname === "/vendor/privacy" || pathname === "/vendor/terms";
+  if ((pathname === "/vendor" || pathname.startsWith("/vendor/")) && !isPublicVendorPage && !authenticated) {
     const vendorLoginUrl = req.nextUrl.clone();
     vendorLoginUrl.pathname = "/vendor/login";
     vendorLoginUrl.searchParams.set("next", pathname + req.nextUrl.search);

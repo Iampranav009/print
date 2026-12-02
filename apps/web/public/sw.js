@@ -1,5 +1,5 @@
 const CACHE = "printbuddy-pages-v2";
-const STATIC = "printbuddy-static-v2";
+const STATIC = "printbuddy-static-v3";
 const SHARE_DB = "printbuddy-share-target";
 const SHARE_STORE = "pending";
 const SHARE_KEY = "latest";
@@ -103,8 +103,9 @@ self.addEventListener("fetch", (e) => {
   if (request.method !== "GET") return;
   if (shouldBypass(request.url)) return;
 
-  // Static assets: cache-first, long-lived
-  if (request.url.includes("/_next/static/")) {
+  // Only content-hashed files are safe to cache forever. Dev chunks keep one URL while their
+  // contents change, so cache-first would serve stale scripts after every edit.
+  if (request.url.includes("/_next/static/") && /\/[^/?]*[0-9a-f]{8,}[^/?]*(\?|$)/i.test(url.pathname + url.search)) {
     e.respondWith(
       caches.open(STATIC).then((cache) =>
         cache.match(request).then(

@@ -39,6 +39,15 @@ export default async function VendorLayout({
     return <>{children}</>;
   }
 
+  // Public legal pages — render without auth or sidebar
+  const isLegalPage =
+    pathname.includes("/vendor/privacy") ||
+    pathname.includes("/vendor/terms");
+
+  if (isLegalPage) {
+    return <>{children}</>;
+  }
+
   const isOnboardingOrClaim =
     pathname.includes("/vendor/onboarding") ||
     pathname.includes("/vendor/claim") ||

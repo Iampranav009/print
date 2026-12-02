@@ -3,9 +3,10 @@ import Script from "next/script";
 import { Manrope } from "next/font/google";
 import { RegisterSW } from "@/app/components/register-sw";
 import { JsonLd } from "@/components/seo/JsonLd";
-import { orgSchema } from "@/components/seo/schemas";
+import { orgSchema, websiteSchema } from "@/components/seo/schemas";
 import "./globals.css";
 import "./marketing.css";
+import "./partner.css";
 
 const manrope = Manrope({ subsets: ["latin"], display: "swap", variable: "--font-himmer" });
 
@@ -18,26 +19,23 @@ export const metadata: Metadata = {
     template: "%s | HIMMER",
   },
   description:
-    "HIMMER makes everyday printing effortless. Scan a QR code, upload documents, pay securely via UPI, and print from connected local shops across India.",
+    "Print documents from your phone at a nearby shop. Scan a QR code, upload, see the exact price, pay by UPI and collect. Print shops join free with the PC and printer they already own.",
   applicationName: "HIMMER",
   keywords: [
-    "Yotmal",
-    "Yotmal xerox shop",
-    "Yavatmal print software",
-    "digital software",
     "HIMMER",
-    "easy printing software",
-    "effortless printing software",
-    "Print Software",
-    "wireless printing machine",
-    "printing ATM machine",
-    "printing vending machine",
-    "self-serve printing kiosk",
-    "automatic xerox machine",
+    "print documents from phone",
+    "online printing India",
+    "QR code printing",
     "UPI document printing",
-    "online print shop software",
-    "smart counter printer",
-    "touchless printing solution",
+    "xerox near me",
+    "print near me",
+    "photocopy shop near me",
+    "print shop software India",
+    "xerox shop software",
+    "self-serve printing",
+    "wireless printing from mobile",
+    "printout online without app",
+    "Yavatmal print shop",
     "cloud print agent India",
   ],
   authors: [{ name: "HIMMER", url: siteUrl }],
@@ -109,6 +107,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         {children}
         <JsonLd schema={orgSchema()} />
+        <JsonLd schema={websiteSchema()} />
         <Script
           src="/_vercel/insights/script.js"
           strategy="afterInteractive"

@@ -7,7 +7,9 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: "/",
+        // Longest match wins, so the public partner legal pages stay crawlable
+        // while the rest of /vendor/ (dashboard, onboarding) stays private.
+        allow: ["/", "/for-vendors", "/vendor/privacy", "/vendor/terms"],
         disallow: [
           "/api/",
           "/agent/",
@@ -15,21 +17,16 @@ export default function robots(): MetadataRoute.Robots {
           "/vendor/",
           "/dashboard/",
           "/app/",
-        ],
-      },
-      {
-        userAgent: "Googlebot",
-        allow: "/",
-        disallow: [
-          "/api/",
-          "/agent/",
-          "/admin/",
-          "/vendor/",
-          "/dashboard/",
-          "/app/",
+          "/auth/",
+          "/j/",
+          "/s/",
+          "/kiosk/",
+          "/share-target",
+          "/preview-check",
         ],
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,
+    host: baseUrl,
   };
 }

@@ -4,12 +4,12 @@ import {
   ArrowUpRight, Menu,
   Store, Download, IndianRupee,
   HelpCircle, BookOpen, MessageCircle, Activity,
-  Instagram, Youtube, Linkedin,
+  Instagram, Youtube, Linkedin, FileText, Shield,
 } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import type { ReactNode } from "react";
 
-const navLinks = [["How it works", "/#how-it-works"], ["For print shops", "/#for-shops"], ["Pricing", "/#pricing"], ["Help", "/support"]];
+const navLinks = [["How it works", "/#how-it-works"], ["For print shops", "/for-vendors"], ["Pricing", "/for-vendors#pricing"], ["Help", "/support"]];
 
 export function SiteHeader() {
   return <header className="hm-header"><div className="hm-wrap hm-header-inner"><Brand /><nav aria-label="Main navigation" className="hm-desktop-nav">{navLinks.map(([label, href]) => <Link key={href} href={href}>{label}</Link>)}</nav><div className="hm-header-actions"><Link href="/login" className="hm-signin">Sign in</Link><Link href="/app/print" className="hm-button hm-button-small">Start printing <ArrowUpRight size={16} /></Link><details className="hm-mobile-nav"><summary aria-label="Open navigation"><Menu size={22} /></summary><nav aria-label="Mobile navigation">{navLinks.map(([label, href]) => <Link key={href} href={href}>{label}</Link>)}<Link href="/vendor/login">Partner sign in</Link><Link href="/login">Customer sign in</Link></nav></details></div></div></header>;
@@ -42,7 +42,9 @@ export function SiteFooter() {
             <FooterCol heading="For print shops" links={[
               { label: "Partner portal", href: "/vendor/login", icon: <Store size={14} /> },
               { label: "Download print agent", href: "/vendor/agent-download", icon: <Download size={14} /> },
-              { label: "Pricing", href: "/#pricing", icon: <IndianRupee size={14} /> },
+              { label: "Pricing", href: "/for-vendors#pricing", icon: <IndianRupee size={14} /> },
+              { label: "Connect my shop", href: "/for-vendors#waitlist", icon: <ArrowUpRight size={14} /> },
+              { label: "Go live in 6 steps", href: "/for-vendors#install", icon: <Download size={14} /> },
             ]} />
             <FooterCol heading="Help" links={[
               { label: "Help center", href: "/support", icon: <HelpCircle size={14} /> },
@@ -75,7 +77,8 @@ export function SiteFooter() {
             <Link href="/terms">Terms of Service</Link>
             <Link href="/privacy">Privacy Policy</Link>
             <Link href="/refund">Refund &amp; Cancellation</Link>
-            <Link href="/partner-agreement">Partner Agreement</Link>
+            <Link href="/vendor/terms">Partner Agreement</Link>
+            <Link href="/vendor/privacy">Partner Privacy</Link>
           </div>
           <div className="hm-footer-social">
             <Link href="https://instagram.com/himmer.in" aria-label="Instagram"><Instagram size={16} /></Link>

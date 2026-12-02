@@ -30,7 +30,7 @@ export default function RefundPage() {
       <main id="main-content" className="hm-wrap hm-prose" style={{ maxWidth: 720, padding: "3rem 1.5rem 5rem" }}>
         <p className="hm-eyebrow"><span aria-hidden="true" />LEGAL</p>
         <h1 style={{ marginBottom: "0.5rem" }}>Refund &amp; Cancellation Policy</h1>
-        <p style={{ color: "var(--hm-muted, #888)", marginBottom: "2.5rem" }}>Last updated: 27 November 2026</p>
+        <p style={{ color: "var(--hm-muted, #888)", marginBottom: "2.5rem" }}>Last updated: 2 December 2026</p>
 
         <section style={{ marginBottom: "2rem" }}>
           <h2>The short version</h2>

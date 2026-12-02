@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { SiteHeader, SiteFooter } from "@/components/marketing/SiteChrome";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 
@@ -29,7 +30,12 @@ export default function PrivacyPage() {
       <main id="main-content" className="hm-wrap hm-prose" style={{ maxWidth: 720, padding: "3rem 1.5rem 5rem" }}>
         <p className="hm-eyebrow"><span aria-hidden="true" />LEGAL</p>
         <h1 style={{ marginBottom: "0.5rem" }}>Privacy Policy</h1>
-        <p style={{ color: "var(--hm-muted, #888)", marginBottom: "2.5rem" }}>Last updated: 27 November 2026</p>
+        <p style={{ color: "var(--hm-muted, #888)", marginBottom: "1.5rem" }}>Last updated: 2 December 2026</p>
+
+        <p style={{ background: "#eaf0e5", border: "1px solid #dce2d8", borderRadius: 8, padding: "0.75rem 1rem", marginBottom: "2rem", fontSize: "0.875rem" }}>
+          This policy applies to <strong>HIMMER customers</strong> who print documents. If you are a print shop partner, see the{" "}
+          <Link href="/vendor/privacy">Partner Privacy Policy</Link>.
+        </p>
 
         <section style={{ marginBottom: "2rem" }}>
           <h2>The short version</h2>
@@ -45,7 +51,7 @@ export default function PrivacyPage() {
           <h2>What we collect</h2>
           <ul>
             <li>
-              <strong>Your account:</strong> name, email address, phone number, and a profile photo if you add one. We use
+              <strong>Your account:</strong> name, email address, phone number, and a profile photo if you add one. If you sign in with Google, we receive your name, email and photo from Google. We never receive your Google password. We use
               these to sign you in and to contact you if an order needs attention.
             </li>
             <li>
@@ -94,6 +100,7 @@ export default function PrivacyPage() {
           <ul>
             <li><strong>The shop you print at</strong> gets your document and print settings so it can print your order.</li>
             <li><strong>Cashfree</strong> processes your payment and any refund.</li>
+            <li><strong>Supabase</strong> hosts our database and private file storage for us. They do not use your data for their own purposes.</li>
             <li>No one else. We don&apos;t sell or rent your data.</li>
           </ul>
         </section>
@@ -102,7 +109,8 @@ export default function PrivacyPage() {
           <h2>Cookies</h2>
           <p>
             We use cookies only to keep you signed in. The app also saves some of its own files on your phone so it
-            opens faster. There are no advertising or tracking cookies.
+            opens faster. We measure page visits with privacy-friendly, cookie-free statistics that do not identify
+            you. There are no advertising or tracking cookies.
           </p>
         </section>
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SiteHeader, SiteFooter } from "@/components/marketing/SiteChrome";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 
+
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -30,7 +31,12 @@ export default function TermsPage() {
       <main id="main-content" className="hm-wrap hm-prose" style={{ maxWidth: 720, padding: "3rem 1.5rem 5rem" }}>
         <p className="hm-eyebrow"><span aria-hidden="true" />LEGAL</p>
         <h1 style={{ marginBottom: "0.5rem" }}>Terms &amp; Conditions</h1>
-        <p style={{ color: "var(--hm-muted, #888)", marginBottom: "2.5rem" }}>Last updated: 27 November 2026</p>
+        <p style={{ color: "var(--hm-muted, #888)", marginBottom: "1.5rem" }}>Last updated: 2 December 2026</p>
+
+        <p style={{ background: "#eaf0e5", border: "1px solid #dce2d8", borderRadius: 8, padding: "0.75rem 1rem", marginBottom: "2rem", fontSize: "0.875rem" }}>
+          These terms apply to <strong>HIMMER customers</strong> who print documents. If you are a print shop partner, see the{" "}
+          <Link href="/vendor/terms">Partner Agreement</Link>.
+        </p>
 
         <section style={{ marginBottom: "2rem" }}>
           <h2>What HIMMER is</h2>
@@ -43,7 +49,7 @@ export default function TermsPage() {
         <section style={{ marginBottom: "2rem" }}>
           <h2>Your account</h2>
           <ul>
-            <li>Keep your sign-in details to yourself. You are responsible for orders placed from your account.</li>
+            <li>You can sign in with Google or email. Keep your sign-in details to yourself. You are responsible for orders placed from your account.</li>
             <li>Please keep your name and phone number correct so the shop can reach you if something goes wrong.</li>
           </ul>
         </section>
@@ -66,15 +72,16 @@ export default function TermsPage() {
               Online payments are processed by Cashfree Payments. By paying, you also agree to{" "}
               <a href="https://www.cashfree.com/tnc/" target="_blank" rel="noopener noreferrer">Cashfree&apos;s Terms</a>.
             </li>
-            <li>Some shops also let you pay in cash at the counter.</li>
+            <li>Some shops also let you pay in cash at the counter. The shop approves cash orders and handles any cash refund itself.</li>
           </ul>
         </section>
 
         <section style={{ marginBottom: "2rem" }}>
           <h2>Collecting your print</h2>
           <p>
-            Please be at the shop to collect your printout. We aren&apos;t responsible for prints that are left behind or
-            picked up by someone else.
+            Every paid order has a 4-digit release code shown on your phone. Your pages are released at the printer once you
+            confirm with that code, so please be at the shop and keep the code private. We aren&apos;t responsible for
+            prints that are left behind or picked up by someone else.
           </p>
         </section>
 

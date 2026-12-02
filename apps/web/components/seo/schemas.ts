@@ -12,6 +12,21 @@ export function orgSchema() {
       email: "support@himmer.in",
       contactType: "customer support",
     },
+    sameAs: [
+      "https://instagram.com/himmer.in",
+      "https://youtube.com/@himmer",
+      "https://linkedin.com/company/himmer",
+    ],
+  };
+}
+
+export function websiteSchema() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "HIMMER",
+    url: siteUrl,
+    inLanguage: "en-IN",
   };
 }
 
