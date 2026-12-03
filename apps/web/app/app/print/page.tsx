@@ -1,15 +1,13 @@
 "use client";
 
-import React, { Suspense, useState, useEffect, useRef, useCallback, useId } from "react";
+import dynamic from "next/dynamic";
+import React, { Suspense, useState, useEffect, useRef, useCallback, useId, useMemo, useSyncExternalStore } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import type { PrinterCapabilities, PriceBreakdown, PrintOptions } from "@printbuddy/shared";
 import { DEFAULT_CAPABILITIES } from "@printbuddy/shared";
-import { PDFDocument } from "pdf-lib";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import Link from "next/link";
-import { QRCodeSVG } from "qrcode.react";
 import { Brand } from "@/components/Brand";
-import { DocumentPreview } from "@/components/DocumentPreview";
 import { DocumentUploadIcon } from "@/components/DocumentUploadIcon";
 import { createClient as createBrowserSupabase } from "@/lib/supabase/client";
 import {
@@ -20,6 +18,14 @@ import {
 } from "@/lib/kiosk-events";
 import { clearPendingShare, getPendingShare } from "@/lib/pending-share";
 import { dominantOrientation, imageToJpeg, isImageFile, isPdfFile } from "@/lib/print-files";
+import {
+  effectiveCollate,
+  effectiveQuality,
+  initialPaymentMethod,
+  isColorUnavailable,
+  normalizePageRange,
+  shouldReuploadAndRetry,
+} from "@/lib/print-job-client";
 import { NavBar } from "@/components/mobile/NavBar";
 import { Sheet } from "@/components/mobile/Sheet";
 import { Segmented } from "@/components/mobile/Segmented";
@@ -44,12 +50,31 @@ import {
   RectangleHorizontal,
 } from "lucide-react";
 
+const DocumentPreview = dynamic(
+  () => import("@/components/DocumentPreview").then((m) => m.DocumentPreview),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[220px] rounded-[20px] bg-black/[0.04] flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-tint animate-spin" />
+      </div>
+    ),
+  },
+);
+
+const QRCodeSVG = dynamic(
+  () => import("qrcode.react").then((m) => m.QRCodeSVG),
+  { ssr: false },
+);
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ShopData {
   shop: { id: string; name: string; location: string | null; virtual_mode?: boolean; cash_payments_enabled?: boolean; default_payment_method?: "online" | "cash"; online_payments_enabled?: boolean };
   capabilities: PrinterCapabilities | null;
   printer_features?: { color_enabled: boolean; duplex_enabled: boolean };
+  accepting_jobs?: boolean;
+  accepting_reason?: string | null;
 }
 
 interface FileState {
@@ -99,11 +124,23 @@ type CashfreeWindow = Window & {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+async function waitForCashfreeSdk(timeoutMs = 8000): Promise<CashfreeWindow["Cashfree"]> {
+  const win = window as unknown as Partial<CashfreeWindow>;
+  if (typeof win.Cashfree === "function") return win.Cashfree;
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 100));
+    if (typeof win.Cashfree === "function") return win.Cashfree;
+  }
+  throw new Error("Payment system is still loading. Please check your connection and try again.");
+}
+
 function formatPaise(p: number) {
   return `₹${(p / 100).toFixed(2)}`;
 }
 
-function defaultConfig(caps: PrinterCapabilities | null): Config {
+function defaultConfig(): Config {
   return {
     copies: 1,
     color: false,
@@ -126,23 +163,53 @@ function defaultConfig(caps: PrinterCapabilities | null): Config {
 async function uploadToSignedUrl(
   url: string,
   file: File,
-  onProgress: (pct: number) => void
+  onProgress: (pct: number) => void,
+  signal?: AbortSignal
 ): Promise<void> {
+  if (signal?.aborted) {
+    throw new DOMException("Upload cancelled", "AbortError");
+  }
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    const onAbortSignal = () => xhr.abort();
+    const cleanup = () => signal?.removeEventListener("abort", onAbortSignal);
+    signal?.addEventListener("abort", onAbortSignal, { once: true });
+
     xhr.upload.addEventListener("progress", (e) => {
       if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
     });
     xhr.addEventListener("load", () => {
+      cleanup();
       if (xhr.status >= 200 && xhr.status < 300) resolve();
       else reject(new Error(`Upload failed: HTTP ${xhr.status}`));
     });
-    xhr.addEventListener("error", () => reject(new Error("Upload failed")));
+    xhr.addEventListener("error", () => {
+      cleanup();
+      reject(new Error("Upload failed"));
+    });
+    xhr.addEventListener("abort", () => {
+      cleanup();
+      reject(new DOMException("Upload cancelled", "AbortError"));
+    });
     xhr.open("PUT", url);
     xhr.setRequestHeader("Content-Type", file.type);
     xhr.setRequestHeader("x-upsert", "true");
     xhr.send(file);
   });
+}
+
+// Upload an already-merged document again (raw upload was purged server-side
+// after job creation). Returns the new storage path.
+async function reuploadDocument(file: File, shopId: string): Promise<string> {
+  const res = await fetch("/api/uploads", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ shopId, fileName: file.name, fileSize: file.size, mimeType: file.type }),
+  });
+  if (!res.ok) throw new Error("Could not prepare your document again. Please try once more.");
+  const { signedUrl, path } = (await res.json()) as { signedUrl: string; path: string };
+  await uploadToSignedUrl(signedUrl, file, () => {});
+  return path;
 }
 
 // ── Upload Progress Sheet ─────────────────────────────────────────────────────
@@ -328,23 +395,26 @@ function ToggleOption({
 
 // ── Print Content ─────────────────────────────────────────────────────────────
 
-function useIsDesktop() {
-  const [desktop, setDesktop] = useState<boolean | null>(null);
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 768px)");
-    setDesktop(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setDesktop(e.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, []);
-  return desktop;
+function subscribeDesktopMedia(cb: () => void) {
+  const mq = window.matchMedia("(min-width: 768px)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
+function useIsDesktop(): boolean | null {
+  return useSyncExternalStore(
+    subscribeDesktopMedia,
+    () => window.matchMedia("(min-width: 768px)").matches,
+    () => null
+  );
 }
 
 function DesktopGate() {
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    setUrl(window.location.href);
-  }, []);
+  const url = useSyncExternalStore(
+    () => () => {},
+    () => window.location.href,
+    () => ""
+  );
 
   return (
     <div className="min-h-dvh flex flex-col bg-white">
@@ -358,13 +428,13 @@ function DesktopGate() {
       <div className="flex-1 flex items-center justify-center bg-gray-50/60 px-4 py-10">
         <div className="relative w-full max-w-md bg-white rounded-3xl shadow-xl border border-gray-100 px-8 py-10 text-center">
           {/* Close → homepage */}
-          <a
+          <Link
             href="/"
             className="absolute top-4 right-4 w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors"
             aria-label="Close"
           >
             <X className="w-4 h-4 text-gray-500" />
-          </a>
+          </Link>
 
           <div className="w-14 h-14 rounded-2xl bg-green-50 flex items-center justify-center mx-auto mb-4">
             <svg className="w-7 h-7 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -401,12 +471,12 @@ function DesktopGate() {
           </ol>
 
           {/* Close button */}
-          <a
+          <Link
             href="/"
             className="mt-8 inline-flex min-h-[44px] w-full max-w-xs items-center justify-center rounded-2xl bg-gray-900 text-white font-semibold text-sm hover:bg-gray-800 transition-colors"
           >
             Go to homepage
-          </a>
+          </Link>
 
           <p className="mt-4 text-[11px] text-gray-400">
             You can browse and sign up on desktop — printing requires a mobile device.
@@ -436,18 +506,32 @@ function PrintContent() {
   const rawFilesRef = useRef<RawFile[]>([]);
   useEffect(() => { rawFilesRef.current = rawFiles; }, [rawFiles]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const [showUploadSheet, setShowUploadSheet] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
   const [pendingSharedFiles, setPendingSharedFiles] = useState<File[]>([]);
   const [sharedImportError, setSharedImportError] = useState<string | null>(null);
   const sharedImportStartedRef = useRef(false);
 
-  const [config, setConfig] = useState<Config | null>(null);
+  const [config, setConfig] = useState<Config | null>(() =>
+    shopId ? null : defaultConfig()
+  );
   const [priceState, setPriceState] = useState<"idle" | "fetching" | "ready" | "error">("idle");
   const [rawPriceResult, setRawPriceResult] = useState<PriceResult | null>(null);
 
+  const [priceError, setPriceError] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
+  const payingRef = useRef(false); // synchronous double-tap guard (state updates are async)
+  const [reuploading, setReuploading] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"online" | "cash">("online");
+  const [pendingJobId, setPendingJobId] = useState<string | null>(null);
+  const pendingJobKeyRef = useRef<string | null>(null);
 
   // Live broadcast channel to the matching kiosk screen. One session per
   // page load; regenerated when the user picks a fresh file so old kiosk
@@ -493,10 +577,16 @@ function PrintContent() {
         const data: ShopData = await res.json();
         if (!active) return;
         setShopData(data);
-        const onlineOn = data.shop.online_payments_enabled !== false;
-        const cashOn = data.shop.cash_payments_enabled ?? false;
-        setPaymentMethod(!onlineOn && cashOn ? "cash" : "online");
-        if (data.capabilities) setConfig(defaultConfig(data.capabilities));
+        setPaymentMethod(initialPaymentMethod(data.shop));
+        if (data.capabilities) {
+          const base = defaultConfig();
+          setConfig({
+            ...base,
+            quality: effectiveQuality(base.quality, data.capabilities),
+            collate: effectiveCollate(base.collate, data.capabilities),
+            color: isColorUnavailable(data.capabilities, data.printer_features) ? false : base.color,
+          });
+        }
       } catch (err: unknown) {
         if (!active) return;
         setShopError(err instanceof Error ? err.message : "Shop not found");
@@ -506,11 +596,6 @@ function PrintContent() {
     return () => { active = false; };
   }, [shopId]);
 
-  // Init config when no shop
-  useEffect(() => {
-    if (!shopId && !config) setConfig(defaultConfig(null));
-  }, [shopId, config]);
-
   const priceRequest = useRef(0);
   // Fetch price
   const fetchPrice = useCallback(async () => {
@@ -518,15 +603,16 @@ function PrintContent() {
     const request = ++priceRequest.current;
     setPriceState("fetching");
     setRawPriceResult(null);
+    setPriceError(null);
     try {
       const body = {
         shopId: shopId ?? "virtual",
         pageCount: fileState.totalPages,
-        pageRange: config.useCustomRange ? config.pageRange : null,
+        pageRange: normalizePageRange(config.useCustomRange, config.pageRange),
         numberUp: config.numberUp,
         mediaType: config.mediaType,
         copies: config.copies,
-        color: config.color,
+        color: config.color && !isColorUnavailable(shopData?.capabilities, shopData?.printer_features),
         duplex: config.duplex,
         paper: config.paper,
       };
@@ -535,19 +621,25 @@ function PrintContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Could not fetch price");
+      if (!res.ok) {
+        const failure = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(failure.error || "Could not fetch price");
+      }
       const result: PriceResult = await res.json();
       if (request !== priceRequest.current) return;
       setRawPriceResult(result);
       setPriceState("ready");
-    } catch {
+    } catch (err) {
       if (request !== priceRequest.current) return;
+      setPriceError(err instanceof Error ? err.message : "Could not fetch price");
       setPriceState("error");
     }
-  }, [fileState, config, shopId]);
+  }, [fileState, config, shopId, shopData]);
 
   useEffect(() => {
-    if (fileState && config) fetchPrice();
+    if (!fileState || !config) return;
+    const timer = setTimeout(() => void fetchPrice(), 0);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileState?.path, config?.copies, config?.color, config?.orientation, config?.paper, config?.duplex, config?.useCustomRange, config?.pageRange, config?.numberUp, config?.mediaType]);
 
@@ -555,6 +647,7 @@ function PrintContent() {
   // browser so the server keeps its single-file contract. Images (any type the
   // phone can open, including HEIC) become upright JPEG pages sized to the photo.
   const mergeFilesIntoPdf = useCallback(async (files: File[]): Promise<File> => {
+    const { PDFDocument } = await import("pdf-lib");
     const out = await PDFDocument.create();
 
     for (const f of files) {
@@ -585,6 +678,10 @@ function PrintContent() {
   // append=true: add new files to the existing set and re-merge/re-upload.
   const handleFilesSelect = useCallback(async (rawInputs: File[], append = false) => {
     if (rawInputs.length === 0) return;
+    if (shopError) {
+      setUploadError("Please select a valid print shop before uploading.");
+      return;
+    }
 
     const rejected = rawInputs.filter((f) => !isPdfFile(f) && !isImageFile(f));
     if (rejected.length > 0) {
@@ -602,6 +699,10 @@ function PrintContent() {
       return;
     }
 
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
     setUploadError(null);
     setRawFiles(allFiles.map((f) => ({ file: f, name: f.name, mime: f.type })));
     setUploadState("uploading");
@@ -613,7 +714,6 @@ function PrintContent() {
     broadcast({
       type: "upload:start",
       sessionId: sessionIdRef.current,
-      fileName: allFiles[0].name,
       fileCount: allFiles.length,
       sentAt: new Date().toISOString(),
     });
@@ -625,18 +725,27 @@ function PrintContent() {
       const uploadableFile = needsMerge
         ? await mergeFilesIntoPdf(allFiles)
         : allFiles[0];
+      if (controller.signal.aborted) {
+        throw new DOMException("Upload cancelled", "AbortError");
+      }
 
       // Start in the layout the document mostly uses; the customer can still change it.
+      const { PDFDocument } = await import("pdf-lib");
       const detected = dominantOrientation(
         await PDFDocument.load(await uploadableFile.arrayBuffer(), { ignoreEncryption: true })
       );
+      if (controller.signal.aborted) {
+        throw new DOMException("Upload cancelled", "AbortError");
+      }
       setConfig((c) => (c ? { ...c, orientation: detected } : c));
 
       // Get signed upload URL for the (possibly merged) file
       const res = await fetch("/api/uploads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
+          shopId: shopId ?? "virtual",
           fileName: uploadableFile.name,
           fileSize: uploadableFile.size,
           mimeType: uploadableFile.type,
@@ -649,28 +758,37 @@ function PrintContent() {
         mime: string;
       };
 
-      await uploadToSignedUrl(signedUrl, uploadableFile, (pct) => {
-        setUploadProgress(pct);
-        // Throttle broadcasts — only every 5% (and always at 100%) so we
-        // don't spam the kiosk with hundreds of tiny updates.
-        if (pct - lastProgressBroadcastRef.current >= 5 || pct === 100) {
-          lastProgressBroadcastRef.current = pct;
-          broadcast({
-            type: "upload:progress",
-            sessionId: sessionIdRef.current,
-            percent: pct,
-            sentAt: new Date().toISOString(),
-          });
-        }
-      });
+      await uploadToSignedUrl(
+        signedUrl,
+        uploadableFile,
+        (pct) => {
+          setUploadProgress(pct);
+          // Throttle broadcasts — only every 5% (and always at 100%) so we
+          // don't spam the kiosk with hundreds of tiny updates.
+          if (pct - lastProgressBroadcastRef.current >= 5 || pct === 100) {
+            lastProgressBroadcastRef.current = pct;
+            broadcast({
+              type: "upload:progress",
+              sessionId: sessionIdRef.current,
+              percent: pct,
+              sentAt: new Date().toISOString(),
+            });
+          }
+        },
+        controller.signal
+      );
 
       // Get page count
       const countRes = await fetch("/api/uploads/page-count", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({ path }),
       });
-      if (!countRes.ok) throw new Error("Could not count pages");
+      if (!countRes.ok) {
+        const failure = (await countRes.json().catch(() => ({}))) as { error?: string };
+        throw new Error(failure.error || "Could not count pages");
+      }
       const { pageCount } = (await countRes.json()) as { pageCount: number };
 
       setFileState({ file: uploadableFile, path, mime, totalPages: pageCount });
@@ -680,18 +798,37 @@ function PrintContent() {
       broadcast({
         type: "upload:done",
         sessionId: sessionIdRef.current,
-        fileName: uploadableFile.name,
         pageCount,
         sentAt: new Date().toISOString(),
       });
 
       setTimeout(() => setShowUploadSheet(false), 1500);
     } catch (err: unknown) {
+      if ((err instanceof DOMException && err.name === "AbortError") || controller.signal.aborted) {
+        setUploadState("idle");
+        setUploadProgress(0);
+        setUploadError(null);
+        setRawFiles([]);
+        setShowUploadSheet(false);
+        return;
+      }
       setUploadState("error");
       setUploadError(err instanceof Error ? err.message : "Upload failed");
       setShowUploadSheet(false);
+    } finally {
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+      }
     }
-  }, [broadcast, mergeFilesIntoPdf]);
+  }, [broadcast, mergeFilesIntoPdf, shopError, shopId]);
+
+  const handleCancelUpload = useCallback(() => {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+    setShowUploadSheet(false);
+    setUploadState("idle");
+    setUploadProgress(0);
+  }, []);
 
   // Files received from Android/Chrome's system share sheet are placed in
   // IndexedDB by the service worker. Keep them local until a shop is scanned;
@@ -740,85 +877,194 @@ function PrintContent() {
     }
   }, [isSharedEntry, uploadState]);
 
+  const caps = shopData?.capabilities ?? DEFAULT_CAPABILITIES;
+
   // Cashfree pay
   const handlePay = useCallback(async () => {
+    if (payingRef.current) return;
     if (!fileState || !config) return;
     if (rawPriceResult === null) return;
+    if (shopError) return;
+    const onlineEnabled = shopData?.shop.online_payments_enabled !== false;
+    const cashEnabled = shopData?.shop.cash_payments_enabled ?? false;
+    if (paymentMethod === "online" && !onlineEnabled) {
+      setPayError("Online payments are not available at this shop.");
+      return;
+    }
+    if (paymentMethod === "cash" && !cashEnabled) {
+      setPayError("Cash payments are not available at this shop.");
+      return;
+    }
+
+    payingRef.current = true;
     setPaying(true);
     setPayError(null);
     try {
-      const res = await fetch("/api/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const cashfreeFactory =
+        paymentMethod === "online" ? await waitForCashfreeSdk() : null;
+
+      let filePath = fileState.path;
+      const jobKeyFor = (path: string) =>
+        JSON.stringify({
           shopId: shopId ?? shopData?.shop.id ?? "virtual",
-          filePath: fileState.path,
-          fileName: fileState.file.name,
+          filePath: path,
           paymentMethod,
-          options: {
-            copies: config.copies,
-            color: config.color,
-            orientation: config.orientation,
-            paper: config.paper,
-            duplex: config.duplex,
-            duplex_edge: config.duplex_edge,
-            range: config.useCustomRange ? config.pageRange : null,
-            number_up: config.numberUp,
-            collate: config.collate,
-            quality: config.quality,
-            media_type: config.mediaType,
-            reverse: config.reverse,
-            scaling: config.scaling,
-            finishings: config.finishings,
-          },
-        }),
-      });
-      if (!res.ok) { const failure = await res.json(); throw new Error(failure.error ?? "Could not create print job"); }
-      const { jobId, paymentSessionId, cashfreeMode, amount } = await res.json() as {
-        jobId: string;
-        paymentSessionId?: string;
-        cashfreeMode?: "sandbox" | "production";
-        amount: number;
-      };
+          config,
+        });
+      const currentJobKey = jobKeyFor(filePath);
+
+      let jobId =
+        pendingJobId && pendingJobKeyRef.current === currentJobKey ? pendingJobId : null;
+      let paymentSessionId: string | undefined;
+      let cashfreeMode: "sandbox" | "production" | undefined;
+
+      if (jobId && paymentMethod === "online") {
+        const payRes = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/pay`, {
+          method: "POST",
+        });
+        if (!payRes.ok) {
+          const failure = (await payRes.json().catch(() => ({}))) as { error?: string };
+          if (payRes.status === 404 || payRes.status === 400 || payRes.status === 409) {
+            setPendingJobId(null);
+            pendingJobKeyRef.current = null;
+          }
+          throw new Error(failure.error ?? "Could not start payment");
+        }
+        const payData = (await payRes.json()) as {
+          paymentSessionId?: string;
+          cashfreeMode?: "sandbox" | "production";
+          amount?: number;
+        };
+        paymentSessionId = payData.paymentSessionId;
+        cashfreeMode = payData.cashfreeMode;
+      } else {
+        const createJob = (path: string) =>
+          fetch("/api/jobs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              shopId: shopId ?? shopData?.shop.id ?? "virtual",
+              filePath: path,
+              fileName: fileState.file.name,
+              paymentMethod,
+              options: {
+                copies: config.copies,
+                color: config.color && !isColorUnavailable(caps, shopData?.printer_features),
+                orientation: config.orientation,
+                paper: config.paper,
+                duplex: config.duplex,
+                duplex_edge: config.duplex_edge,
+                range: normalizePageRange(config.useCustomRange, config.pageRange),
+                number_up: config.numberUp,
+                collate: effectiveCollate(config.collate, caps),
+                quality: effectiveQuality(config.quality, caps),
+                media_type: config.mediaType,
+                reverse: config.reverse,
+                scaling: config.scaling,
+                finishings: config.finishings,
+              },
+            }),
+          });
+        let res = await createJob(filePath);
+        if (!res.ok) {
+          let failure = (await res.json().catch(() => ({}))) as { error?: string };
+          if (shouldReuploadAndRetry(res.status, failure.error, false)) {
+            // The raw upload was purged after an earlier attempt: silently
+            // upload the in-memory file again and retry once.
+            setReuploading(true);
+            filePath = await reuploadDocument(fileState.file, shopId ?? shopData?.shop.id ?? "virtual");
+            setFileState((f) => (f ? { ...f, path: filePath } : f));
+            setReuploading(false);
+            res = await createJob(filePath);
+            if (!res.ok) failure = (await res.json().catch(() => ({}))) as { error?: string };
+          }
+          if (!res.ok) throw new Error(failure.error ?? "Could not create print job");
+        }
+        const created = (await res.json()) as {
+          jobId: string;
+          paymentSessionId?: string;
+          cashfreeMode?: "sandbox" | "production";
+          amount?: number;
+        };
+        jobId = created.jobId;
+        paymentSessionId = created.paymentSessionId;
+        cashfreeMode = created.cashfreeMode;
+        setPendingJobId(jobId);
+        pendingJobKeyRef.current = jobKeyFor(filePath);
+      }
 
       if (paymentMethod === "cash") {
+        setPendingJobId(null);
+        pendingJobKeyRef.current = null;
         router.push(`/app/history/${jobId}`);
         return;
       }
 
-      const win = window as unknown as CashfreeWindow;
-      if (typeof win.Cashfree !== "function" || !paymentSessionId) throw new Error("Payment not available");
-      const cashfree = win.Cashfree({ mode: cashfreeMode ?? "sandbox" });
+      if (!cashfreeFactory || !paymentSessionId) {
+        throw new Error("Payment session unavailable. Please tap Pay again to retry.");
+      }
+      const cashfree = cashfreeFactory({ mode: cashfreeMode ?? "sandbox" });
 
       broadcast({
         type: "checkout:opened",
         sessionId: sessionIdRef.current,
-        amountPaise: amount,
-        fileName: fileState.file.name,
         sentAt: new Date().toISOString(),
       });
 
       // Dispatch is driven only by the signed webhook; this result just routes the UI.
-      void cashfree.checkout({ paymentSessionId, redirectTarget: "_modal" }).then((result) => {
-        if (result.paymentDetails || result.redirect) {
-          router.push(`/app/history/${jobId}`);
-        } else {
-          broadcast({
-            type: "checkout:dismissed",
-            sessionId: sessionIdRef.current,
-            sentAt: new Date().toISOString(),
-          });
-        }
+      const result = await cashfree.checkout({
+        paymentSessionId,
+        redirectTarget: "_modal",
       });
+      if (result.paymentDetails || result.redirect) {
+        setPendingJobId(null);
+        pendingJobKeyRef.current = null;
+        router.push(`/app/history/${jobId}`);
+      } else {
+        broadcast({
+          type: "checkout:dismissed",
+          sessionId: sessionIdRef.current,
+          sentAt: new Date().toISOString(),
+        });
+        if (result.error?.message) {
+          setPayError(result.error.message);
+        }
+      }
     } catch (err: unknown) {
       setPayError(err instanceof Error ? err.message : "Payment failed");
     } finally {
+      payingRef.current = false;
+      setReuploading(false);
       setPaying(false);
     }
-  }, [fileState, config, rawPriceResult, shopId, shopData, router, broadcast, paymentMethod]);
+  }, [fileState, config, rawPriceResult, shopError, shopId, shopData, pendingJobId, router, broadcast, paymentMethod, caps]);
 
-  const caps = shopData?.capabilities ?? DEFAULT_CAPABILITIES;
   const hasFile = fileState !== null;
+  const isShopInvalid = Boolean(shopError) || (Boolean(shopId) && !shopData);
+  const onlineEnabled = shopData?.shop.online_payments_enabled !== false;
+  const cashEnabled = shopData?.shop.cash_payments_enabled ?? false;
+  const noPaymentAvailable = Boolean(shopData) && !onlineEnabled && !cashEnabled;
+  const notAccepting = shopData?.accepting_jobs === false;
+
+  const previewOptions = useMemo<PrintOptions>(
+    () => ({
+      copies: config?.copies ?? 1,
+      color: config?.color ?? false,
+      orientation: config?.orientation ?? "portrait",
+      paper: config?.paper ?? "A4",
+      duplex: config?.duplex ?? false,
+      duplex_edge: config?.duplex_edge ?? "long",
+      pageRange: config ? normalizePageRange(config.useCustomRange, config.pageRange) : null,
+      numberUp: config?.numberUp ?? 1,
+      collate: config?.collate ?? true,
+      quality: (config?.quality ?? "normal") as PrintOptions["quality"],
+      mediaType: config?.mediaType ?? "plain",
+      reverse: config?.reverse ?? false,
+      scaling: (config?.scaling ?? "none") as PrintOptions["scaling"],
+      finishings: config?.finishings ?? [],
+    }),
+    [config],
+  );
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -839,9 +1085,11 @@ function PrintContent() {
         right={
           <button
             type="button"
+            disabled={isShopInvalid || !shopId}
+            aria-disabled={isShopInvalid || !shopId}
             onClick={() => fileInputRef.current?.click()}
             style={{ touchAction: "manipulation" }}
-            className="-mr-1 flex min-h-9 items-center gap-1 rounded-full bg-tint/10 px-3 text-[15px] font-semibold text-tint transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint"
+            className="-mr-1 flex min-h-9 items-center gap-1 rounded-full bg-tint/10 px-3 text-[15px] font-semibold text-tint transition-transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint"
           >
             <Plus className="w-4 h-4" strokeWidth={2.5} />
             Add
@@ -902,9 +1150,11 @@ function PrintContent() {
             /* Upload Drop Zone */
             <button
               type="button"
+              disabled={isShopInvalid}
+              aria-disabled={isShopInvalid}
               onClick={() => fileInputRef.current?.click()}
               style={{ touchAction: "manipulation" }}
-              className="w-full flex flex-col items-center justify-center gap-3 rounded-[28px] border-2 border-dashed border-tint/25 bg-white/60 p-10 transition-transform duration-200 ease-spring active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint"
+              className="w-full flex flex-col items-center justify-center gap-3 rounded-[28px] border-2 border-dashed border-tint/25 bg-white/60 p-10 transition-transform duration-200 ease-spring active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint"
             >
               <div className="w-14 h-14 rounded-[18px] bg-tint flex items-center justify-center shadow-[0_8px_20px_rgba(12,131,31,0.30)]">
                 <Upload className="w-7 h-7 text-white" />
@@ -937,22 +1187,7 @@ function PrintContent() {
               <DocumentPreview
                 pdf={fileState.file}
                 label={rawFiles.length > 1 ? `${rawFiles.length} files` : rawFiles[0]?.name ?? fileState.file.name}
-                options={{
-                  copies: config?.copies ?? 1,
-                  color: config?.color ?? false,
-                  orientation: config?.orientation ?? "portrait",
-                  paper: config?.paper ?? "A4",
-                  duplex: config?.duplex ?? false,
-                  duplex_edge: config?.duplex_edge ?? "long",
-                  pageRange: config?.useCustomRange && config.pageRange.trim() ? config.pageRange : null,
-                  numberUp: config?.numberUp ?? 1,
-                  collate: config?.collate ?? true,
-                  quality: (config?.quality ?? "normal") as PrintOptions["quality"],
-                  mediaType: config?.mediaType ?? "plain",
-                  reverse: config?.reverse ?? false,
-                  scaling: (config?.scaling ?? "none") as PrintOptions["scaling"],
-                  finishings: config?.finishings ?? [],
-                }}
+                options={previewOptions}
               />
 
               {rawFiles.length > 1 && (
@@ -1056,8 +1291,8 @@ function PrintContent() {
                   value: "color",
                   label: "Colour",
                   icon: <Palette className="w-4 h-4" />,
-                  unavailable: shopData?.printer_features?.color_enabled === false,
-                  disabledReason: shopData?.printer_features?.color_enabled === false ? "Not available at this shop" : undefined,
+                  unavailable: isColorUnavailable(caps, shopData?.printer_features),
+                  disabledReason: isColorUnavailable(caps, shopData?.printer_features) ? "Not available at this shop" : undefined,
                 },
               ]}
             />
@@ -1187,6 +1422,9 @@ function PrintContent() {
             )}
           </div>
         </div>
+        {priceState === "error" && priceError && (
+          <p role="alert" className="-mt-1 mb-3 px-1 text-[13px] text-red-600">{priceError}</p>
+        )}
 
         <div>
           {/* Scan Kiosk / Pay — single full-width button */}
@@ -1204,12 +1442,23 @@ function PrintContent() {
             <button
               type="button"
               onClick={handlePay}
-              disabled={!hasFile || priceState !== "ready" || paying}
+              disabled={!hasFile || priceState !== "ready" || paying || isShopInvalid || noPaymentAvailable || notAccepting}
+              aria-disabled={!hasFile || priceState !== "ready" || paying || isShopInvalid || noPaymentAvailable || notAccepting}
               style={{ touchAction: "manipulation" }}
               className="w-full min-h-[52px] rounded-full bg-tint text-white font-semibold text-[16px] flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(12,131,31,0.30)] transition-transform active:scale-[0.98] disabled:opacity-40 disabled:shadow-none disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint focus-visible:ring-offset-2"
             >
               {paying ? <Loader2 className="w-5 h-5 animate-spin" /> : null}
-              {paying ? "Processing…" : paymentMethod === "cash" ? "Request cash payment" : "Pay online & print"}
+              {notAccepting
+                ? "Shop not accepting prints right now"
+                : noPaymentAvailable
+                ? "Payments disabled at this shop"
+                : reuploading
+                ? "Preparing your document again…"
+                : paying
+                ? "Processing…"
+                : paymentMethod === "cash"
+                ? "Request cash payment"
+                : "Pay online & print"}
             </button>
           )}
         </div>
@@ -1224,6 +1473,7 @@ function PrintContent() {
         accept="application/pdf,.pdf,image/*,.heic,.heif"
         className="sr-only"
         aria-hidden
+        tabIndex={-1}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           // append=true when the user already has a document loaded
@@ -1238,7 +1488,7 @@ function PrintContent() {
           totalFiles={Math.max(1, rawFiles.length)}
           progress={uploadProgress}
           success={uploadState === "done"}
-          onClose={() => setShowUploadSheet(false)}
+          onClose={handleCancelUpload}
         />
       )}
     </div>

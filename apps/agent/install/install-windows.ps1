@@ -18,7 +18,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not protect agent settings.' }
 if (Get-ScheduledTask -TaskName 'HIMMER Agent' -ErrorAction SilentlyContinue) {
     Stop-ScheduledTask -TaskName 'HIMMER Agent'
 }
-foreach ($entry in @('agent.py', 'config.py', 'requirements.txt', 'audio', 'printing', 'assets')) {
+foreach ($entry in @('agent.py', 'config.py', 'job_queue.py', 'local_settings.py', 'requirements.txt', 'audio', 'printing', 'assets')) {
     Copy-Item -LiteralPath (Join-Path $source $entry) -Destination $destination -Recurse -Force
 }
 Copy-Item -LiteralPath $configSource -Destination (Join-Path $destination 'config.json') -Force

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Maximize2, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
 
 const SRC = "/videos/himmer-launch-film.mp4";
-const POSTER = "/videos/himmer-launch-film-poster.jpg";
+const POSTER = "/videos/himmer-launch-film-poster.webp";
 
 const chapters = [
   { at: 0, label: "The old way" },
@@ -31,12 +31,34 @@ export function LaunchFilm() {
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [open, setOpen] = useState(false);
+  const [shouldLoad, setShouldLoad] = useState(false);
+
+  // Defer attaching video src until the player approaches the viewport so hero LCP is untouched.
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    if (!("IntersectionObserver" in window)) {
+      const id = setTimeout(() => setShouldLoad(true), 0);
+      return () => clearTimeout(id);
+    }
+    const loader = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setShouldLoad(true);
+          loader.disconnect();
+        }
+      },
+      { rootMargin: "300px 0px" }
+    );
+    loader.observe(el);
+    return () => loader.disconnect();
+  }, []);
 
   // Autoplay (muted) only while at least half the player is on screen.
   useEffect(() => {
     const el = wrap.current;
     const v = video.current;
-    if (!el || !v) return;
+    if (!el || !v || !shouldLoad) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     // Short viewports (landscape phones) can never show half of the player, so also accept
     // "the video fills most of the screen height".
@@ -47,11 +69,12 @@ export function LaunchFilm() {
     }, { threshold: Array.from({ length: 21 }, (_, i) => i / 20) });
     io.observe(el);
     return () => io.disconnect();
-  }, []);
+  }, [shouldLoad]);
 
   useEffect(() => { if (open) dialog.current?.showModal(); }, [open]);
 
   function toggle() {
+    setShouldLoad(true);
     const v = video.current;
     if (!v) return;
     if (v.paused) { userPaused.current = false; v.play().catch(() => {}); }
@@ -59,6 +82,7 @@ export function LaunchFilm() {
   }
 
   function toggleSound() {
+    setShouldLoad(true);
     const v = video.current;
     if (!v) return;
     v.muted = !v.muted;
@@ -67,6 +91,7 @@ export function LaunchFilm() {
   }
 
   function jumpTo(at: number) {
+    setShouldLoad(true);
     const v = video.current;
     if (!v) return;
     v.currentTime = at;
@@ -101,20 +126,14 @@ export function LaunchFilm() {
   const current = chapters.reduce((acc, c, i) => (time >= c.at ? i : acc), 0);
 
   return (
-    <section id="film" className="hm-section hm-wrap hm-film-section" aria-labelledby="film-title">
-      <div className="hm-section-heading">
-        <div>
-          <p className="hm-eyebrow"><span /> SEE IT IN ACTION</p>
-          <h2 id="film-title">Watch a print happen,<br />start to finish.</h2>
-        </div>
-        <p>Scan the QR. Upload from your phone. Pay with UPI. Pick up your print. No app to download, no WhatsApp, no waiting. <strong>Turn the sound on</strong> for the full story.</p>
-      </div>
-
+    <>
       <div className={`hm-film${playing ? "" : " is-paused"}`} ref={wrap}>
         <video
           ref={video}
-          src={SRC}
+          src={shouldLoad ? SRC : undefined}
           poster={POSTER}
+          width={1280}
+          height={720}
           muted
           loop
           playsInline
@@ -193,6 +212,6 @@ export function LaunchFilm() {
           </>
         )}
       </dialog>
-    </section>
+    </>
   );
 }

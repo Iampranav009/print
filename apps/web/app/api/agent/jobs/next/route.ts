@@ -3,6 +3,7 @@ import { resolveAgentToken } from "@/lib/agent-auth";
 import { NextRequest } from "next/server";
 import { printerForJob } from "@/lib/printer-routing";
 import { RETENTION, minutesAgo, scheduleCleanup } from "@/lib/retention";
+import { refundFailedJob } from "@/lib/refunds";
 
 export async function GET(req: NextRequest) {
   const agent = await resolveAgentToken(req.headers.get("authorization"));
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
     supabase
       .from("print_jobs")
       .select(
-        "id, file_path, file_mime, pages, copies, color, orientation, paper, duplex, duplex_edge, page_range, number_up, collate, quality, media_type, reverse, scaling, finishings, sides_billed, status, release_code, debug_fail_reason, price_paise"
+        "id, file_path, file_mime, pages, copies, color, orientation, paper, duplex, duplex_edge, page_range, number_up, collate, quality, media_type, reverse, scaling, finishings, sides_billed, status, debug_fail_reason, price_paise"
       )
       .eq("shop_id", agent.shopId)
       .in("status", ["dispatched", "released", "awaiting_release"])
@@ -67,6 +68,20 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  if (!job.file_path) {
+    // A job without a document can never print; fail it (and refund) instead of returning a 500 that blocks the queue.
+    const { data: failed } = await supabase
+      .from("print_jobs")
+      .update({ status: "print_failed", failure_reason: "Document missing.", updated_at: new Date().toISOString() })
+      .eq("id", job.id)
+      .eq("status", job.status)
+      .select("id, razorpay_order_id, price_paise")
+      .maybeSingle();
+    if (failed) await refundFailedJob(failed);
+    return Response.json({ job: null, announcements: [] });
+  }
+  const isLayout = job.file_path.endsWith(".layout.pdf");
+
   const { data: signedUrl } = await supabase.storage
     .from("documents")
     .createSignedUrl(job.file_path, 300);
@@ -81,20 +96,20 @@ export async function GET(req: NextRequest) {
       pages: job.pages,
       copies: job.copies,
       color: job.color,
-      orientation: job.orientation,
+      // The layout PDF is already rotated for landscape; sending the orientation again would rotate it twice.
+      orientation: isLayout ? "portrait" : job.orientation,
       paper: job.paper,
       duplex: job.duplex,
       duplexEdge: job.duplex_edge,
-      pageRange: job.file_path.endsWith(".layout.pdf") ? null : job.page_range,
-      numberUp: job.file_path.endsWith(".layout.pdf") ? 1 : job.number_up,
+      pageRange: isLayout ? null : job.page_range,
+      numberUp: isLayout ? 1 : job.number_up,
       collate: job.collate,
       quality: job.quality,
       mediaType: job.media_type,
-      reverse: job.file_path.endsWith(".layout.pdf") ? false : job.reverse,
-      scaling: job.file_path.endsWith(".layout.pdf") ? "none" : job.scaling,
+      reverse: isLayout ? false : job.reverse,
+      scaling: isLayout ? "none" : job.scaling,
       finishings: job.finishings,
       sidesBilled: job.sides_billed,
-      releaseCode: job.release_code,
       pricePaise: job.price_paise ?? 0,
       ...(job.debug_fail_reason ? { simulateFail: job.debug_fail_reason } : {}),
     },

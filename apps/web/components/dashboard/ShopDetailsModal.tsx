@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Mail,
   Phone,
@@ -8,7 +8,6 @@ import {
   ExternalLink,
   Copy,
   Check,
-  Building2,
   Printer,
   Coins,
   ShieldCheck,
@@ -18,7 +17,6 @@ import {
   XCircle,
   Cpu,
   Receipt,
-  Share2,
 } from "lucide-react";
 import { Modal } from "@/components/vendor/Modal";
 
@@ -149,6 +147,17 @@ function formatPaise(paise: number): string {
 }
 
 export function ShopDetailsModal({ open, onClose, shop }: ShopDetailsModalProps) {
+  const [nowMs, setNowMs] = useState(0);
+  useEffect(() => {
+    if (!open || !shop) return;
+    const t = setTimeout(() => setNowMs(Date.now()), 0);
+    const interval = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(interval);
+    };
+  }, [open, shop]);
+
   if (!shop) return null;
 
   const email = shop.owner_email || shop.owner?.email || shop.contact_email || shop.invite?.email;
@@ -163,7 +172,8 @@ export function ShopDetailsModal({ open, onClose, shop }: ShopDetailsModalProps)
   const agentIsOnline =
     shop.agent?.status === "online" &&
     !!shop.agent.last_heartbeat &&
-    Date.now() - new Date(shop.agent.last_heartbeat).getTime() < 60_000;
+    nowMs > 0 &&
+    nowMs - new Date(shop.agent.last_heartbeat).getTime() < 60_000;
 
   return (
     <Modal

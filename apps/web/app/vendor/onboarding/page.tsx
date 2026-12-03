@@ -582,7 +582,8 @@ export default function OnboardingPage() {
   }, []);
 
   useEffect(() => {
-    checkStatus();
+    const timer = setTimeout(() => void checkStatus(), 0);
+    return () => clearTimeout(timer);
   }, [checkStatus]);
 
   const handleFinish = () => {
@@ -617,8 +618,7 @@ export default function OnboardingPage() {
     <div className="w-full max-w-[560px] bg-white rounded-3xl shadow-md p-8">
       {/* HIMMER Wordmark */}
       <div className="flex items-center gap-2 mb-6">
-        <span className="text-2xl font-black tracking-tight text-indigo-600">Print</span>
-        <span className="text-2xl font-black tracking-tight text-zinc-900">Buddy</span>
+        <span className="text-2xl font-black tracking-tight text-indigo-600">HIMMER</span>
         <span className="text-[10px] font-bold uppercase tracking-widest bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded-md ml-1">
           Seller Setup
         </span>

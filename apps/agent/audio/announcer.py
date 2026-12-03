@@ -188,6 +188,7 @@ class Announcer:
         self._q: "queue.Queue[Optional[Announcement]]" = queue.Queue()
         self._tts = tts
         self._volume = max(0, min(100, volume))
+        self._vol_lock = threading.Lock()
         self._warned = False
         self._thread = threading.Thread(
             target=self._worker, name="audio-worker", daemon=True
@@ -203,13 +204,16 @@ class Announcer:
         self._thread.join(timeout=5)
 
     def set_volume(self, volume: int) -> None:
-        self._volume = max(0, min(100, volume))
+        with self._vol_lock:
+            self._volume = max(0, min(100, volume))
 
     def _worker(self) -> None:
         # Create and use the engine on the same thread (required by COM drivers).
+        with self._vol_lock:
+            init_vol = self._volume
         if self._tts is None:
-            self._tts = (WindowsSpeechEngine(self._volume) if sys.platform == "win32"
-                         else Pyttsx3Engine(volume=self._volume / 100.0))
+            self._tts = (WindowsSpeechEngine(init_vol) if sys.platform == "win32"
+                         else Pyttsx3Engine(volume=init_vol / 100.0))
         while True:
             item = self._q.get()
             if item is _STOP:
@@ -217,12 +221,14 @@ class Announcer:
             self._play(item)  # type: ignore[arg-type]
 
     def _play(self, ann: Announcement) -> None:
-        if self._volume == 0:
+        with self._vol_lock:
+            vol = self._volume
+        if vol == 0:
             return
         try:
             if self._tts is None or not self._tts.available:
                 raise RuntimeError("Speech engine unavailable; install an OS speech voice")
-            self._tts.set_volume(self._volume)
+            self._tts.set_volume(vol)
             self._tts.speak(ann.phrase)
         except Exception as exc:
             if not self._warned:
@@ -259,6 +265,7 @@ def _audio_device_present() -> bool:
 
 # ── Module-level singleton ───────────────────────────────────────────────────
 
+_state_lock = threading.RLock()
 _instance: Optional[Announcer] = None
 _enabled: bool = False
 _language: str = "en"
@@ -283,47 +290,62 @@ def _make_announcer(volume: int) -> Optional[Announcer]:
 def init(*, enabled: bool, volume: int = 80, language: str = "en") -> None:
     """Initialise the announcer once at agent startup."""
     global _instance, _enabled, _language
-    _enabled = enabled
-    _language = language
-    log.info(
-        "Audio: init — enabled=%s volume=%d language=%s",
-        enabled, volume, language,
-    )
-    if _instance is None and enabled:
-        _instance = _make_announcer(volume)
-    elif not enabled:
+    with _state_lock:
+        _enabled = enabled
+        _language = language
         log.info(
-            "Audio: announcements disabled. Enable via the dashboard 'Voice announcements' "
-            "toggle, or set AGENT_SOUND_ENABLED=true in .env to override locally."
+            "Audio: init — enabled=%s volume=%d language=%s",
+            enabled, volume, language,
         )
+        if _instance is None and enabled:
+            _instance = _make_announcer(volume)
+        elif not enabled:
+            log.info(
+                "Audio: announcements disabled. Enable via the dashboard 'Voice announcements' "
+                "toggle, or set AGENT_SOUND_ENABLED=true in .env to override locally."
+            )
 
 
 def configure(*, enabled: bool, volume: int = 80, language: str = "en") -> None:
     """Update settings mid-run (called each heartbeat cycle)."""
     global _instance, _enabled, _language
-    changed = (enabled != _enabled)
-    _enabled = enabled
-    _language = language
-    if enabled and _instance is None:
-        log.info("Audio: enabling announcements (volume=%d, language=%s)", volume, language)
-        _instance = _make_announcer(volume)
-    elif changed and not enabled:
-        log.info("Audio: announcements disabled by operator toggle.")
-    if _instance is not None:
-        _instance.set_volume(volume if enabled else 0)
+    with _state_lock:
+        changed = (enabled != _enabled)
+        _enabled = enabled
+        _language = language
+        if enabled and _instance is None:
+            log.info("Audio: enabling announcements (volume=%d, language=%s)", volume, language)
+            _instance = _make_announcer(volume)
+        elif changed and not enabled:
+            log.info("Audio: announcements disabled by operator toggle.")
+        if _instance is not None:
+            _instance.set_volume(volume if enabled else 0)
+
+
+def shutdown() -> None:
+    """Shut down the module-level announcer singleton safely."""
+    global _instance
+    with _state_lock:
+        inst = _instance
+        _instance = None
+    if inst is not None:
+        inst.shutdown()
 
 
 def _announce(key: str, **kwargs: object) -> None:
-    if not _enabled or _instance is None:
-        return
-    phrase = _phrases(_language).get(key, "")
+    with _state_lock:
+        if not _enabled or _instance is None:
+            return
+        inst = _instance
+        lang = _language
+    phrase = _phrases(lang).get(key, "")
     if not phrase:
         return
     try:
         text = phrase.format(**kwargs)
     except KeyError:
         text = phrase
-    _instance.enqueue(text)
+    inst.enqueue(text)
 
 
 # ── Public event functions ───────────────────────────────────────────────────

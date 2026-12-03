@@ -21,6 +21,10 @@ class DesktopTests(unittest.TestCase):
                      f"https://evil.example/agent/connect#{token}",
                      f"https://www.himmer.in.evil.example/agent/connect#{token}",
                      f"https://user@www.himmer.in/agent/connect#{token}",
+                     f"https://user:pass@www.himmer.in/agent/connect#{token}",
+                     f"https://www.himmer.in:8443/agent/connect#{token}",
+                     f"https://www.himmer.in/agent/connect?extra=1#{token}",
+                     f"https://www.himmer.in/agent/connect?#{token}",
                      "https://www.himmer.in/agent/connect#short"]:
             with self.assertRaises(ValueError):
                 parse_link(link)

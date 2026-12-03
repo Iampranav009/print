@@ -1,5 +1,6 @@
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
+import { isValidUuid } from "@/lib/upload-security";
 import { NextRequest } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -9,8 +10,8 @@ export async function GET(req: NextRequest) {
   }
 
   const shopId = req.nextUrl.searchParams.get("shopId");
-  if (!shopId) {
-    return Response.json({ error: "Missing shopId" }, { status: 400 });
+  if (!isValidUuid(shopId)) {
+    return Response.json({ error: "Valid shopId (UUID) required" }, { status: 400 });
   }
 
   const supabase = getSupabase();

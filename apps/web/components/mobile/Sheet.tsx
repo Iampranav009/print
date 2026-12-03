@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useId, useRef } from "react";
+import React, { useId, useRef } from "react";
 import { X } from "lucide-react";
+import { useFocusTrap } from "@/components/vendor/Modal";
 
 interface SheetProps {
   open: boolean;
@@ -13,19 +14,7 @@ interface SheetProps {
 export function Sheet({ open, onClose, title, children }: SheetProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  // Callers pass inline handlers; a ref keeps the effect from re-running (and refocusing) every render.
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  });
-
-  useEffect(() => {
-    if (!open) return;
-    panelRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCloseRef.current();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  useFocusTrap(panelRef, open, onClose);
 
   if (!open) return null;
 

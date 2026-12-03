@@ -111,11 +111,7 @@ function ShopCard({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={onSelect}
-      onKeyDown={(e) => e.key === "Enter" && onSelect()}
-      className="rounded-2xl transition-all duration-150 cursor-pointer select-none"
+      className="rounded-2xl transition-all duration-150 select-none"
       style={{
         padding: "12px",
         background: selected ? "rgba(12,131,31,0.07)" : "rgba(255,255,255,0.78)",
@@ -124,45 +120,52 @@ function ShopCard({
       }}
     >
       <div className="flex gap-3 items-start">
-        {/* Icon */}
-        <div
-          className="w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 transition-colors"
-          style={{ background: selected ? "#0C831F" : "rgba(242,242,247,0.80)" }}
+        <button
+          type="button"
+          onClick={onSelect}
+          className="flex flex-1 min-w-0 gap-3 items-start text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint"
         >
-          <Printer className="w-5 h-5" style={{ color: selected ? "white" : "#636366" }} />
-        </div>
+          {/* Icon */}
+          <span
+            className="w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 transition-colors"
+            style={{ background: selected ? "#0C831F" : "rgba(242,242,247,0.80)" }}
+          >
+            <Printer className="w-5 h-5" style={{ color: selected ? "white" : "#636366" }} />
+          </span>
 
-        {/* Info */}
-        <div className="flex-1 min-w-0 pt-0.5">
-          <p className="text-gray-900 leading-snug truncate" style={{ fontSize: 15, fontWeight: 500 }}>
-            {shop.name}
-          </p>
-          {shop.location && (
-            <p className="text-gray-500 mt-0.5 line-clamp-1 leading-snug" style={{ fontSize: 13 }}>
-              {shop.location}
-            </p>
-          )}
-          {shop.distance_km != null && (
-            <span
-              className="inline-flex items-center gap-1 mt-1.5 rounded-full"
-              style={{
-                fontSize: 12, fontWeight: 600, color: "#0C831F",
-                background: "rgba(0,206,104,0.10)",
-                border: "1px solid rgba(0,206,104,0.18)",
-                padding: "2px 8px",
-              }}
-            >
-              <Footprints className="w-3 h-3" />
-              {fmtDist(shop.distance_km)} away
+          {/* Info */}
+          <span className="flex-1 min-w-0 pt-0.5 block">
+            <span className="block text-gray-900 leading-snug truncate" style={{ fontSize: 15, fontWeight: 500 }}>
+              {shop.name}
             </span>
-          )}
-        </div>
+            {shop.location && (
+              <span className="block text-gray-500 mt-0.5 line-clamp-1 leading-snug" style={{ fontSize: 13 }}>
+                {shop.location}
+              </span>
+            )}
+            {shop.distance_km != null && (
+              <span
+                className="inline-flex items-center gap-1 mt-1.5 rounded-full"
+                style={{
+                  fontSize: 12, fontWeight: 600, color: "#0C831F",
+                  background: "rgba(0,206,104,0.10)",
+                  border: "1px solid rgba(0,206,104,0.18)",
+                  padding: "2px 8px",
+                }}
+              >
+                <Footprints className="w-3 h-3" />
+                {fmtDist(shop.distance_km)} away
+              </span>
+            )}
+          </span>
+        </button>
 
         {/* Action buttons */}
         <div className="flex items-center gap-1 shrink-0">
           <button
-            onClick={(e) => { e.stopPropagation(); onShare(); }}
-            className="w-8 h-8 flex items-center justify-center rounded-xl"
+            type="button"
+            onClick={onShare}
+            className="w-8 h-8 flex items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint"
             style={{ background: "rgba(242,242,247,0.80)", border: "1px solid rgba(255,255,255,0.5)" }}
             aria-label="Share location"
           >
@@ -171,8 +174,7 @@ function ShopCard({
           {shop.contact_phone && (
             <a
               href={`tel:${shop.contact_phone}`}
-              onClick={(e) => e.stopPropagation()}
-              className="w-8 h-8 flex items-center justify-center rounded-xl"
+              className="w-8 h-8 flex items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint"
               style={{ background: "rgba(242,242,247,0.80)", border: "1px solid rgba(255,255,255,0.5)" }}
               aria-label={`Call ${shop.name}`}
             >
@@ -380,7 +382,10 @@ export default function NearbyMap() {
   }, [fetchWithPos]);
 
   /* Auto-locate on mount */
-  useEffect(() => { locateUser(); }, [locateUser]);
+  useEffect(() => {
+    const timer = setTimeout(() => locateUser(), 0);
+    return () => clearTimeout(timer);
+  }, [locateUser]);
 
   /* ── Share ── */
   const shareShop = useCallback(async (shop: Shop) => {
@@ -483,7 +488,7 @@ export default function NearbyMap() {
             style={{ paddingLeft: 36, paddingRight: query ? 36 : 14 }}
           />
           {query && (
-            <button
+            <button type="button"
               onClick={() => setQuery("")}
               className="absolute right-3 top-1/2 -translate-y-1/2"
               aria-label="Clear"
@@ -495,12 +500,12 @@ export default function NearbyMap() {
       </div>
 
       {/* ═══ MAP VIEW ═══════════════════════════════════════════════════ */}
-      {viewMode === "map" && (
-        <div className="flex-1 relative overflow-hidden">
+      {/* Stays mounted when hidden: Leaflet is created once and would be blank if its node were remounted. */}
+      <div className={viewMode === "map" ? "flex-1 relative overflow-hidden" : "hidden"}>
           <div ref={mapContainer} className="absolute inset-0" />
 
           {/* Locate FAB — glass */}
-          <button
+          <button type="button"
             onClick={locateUser}
             disabled={locating}
             aria-label="My location"
@@ -522,7 +527,7 @@ export default function NearbyMap() {
             style={{ height: sheetH }}
           >
             {/* Handle + header */}
-            <button
+            <button type="button"
               onClick={() => setSheetExpanded((v) => !v)}
               className="w-full shrink-0 flex flex-col items-center"
               style={{ paddingTop: 10, paddingBottom: 8 }}
@@ -578,7 +583,6 @@ export default function NearbyMap() {
             </div>
           </div>
         </div>
-      )}
 
       {/* ═══ LIST VIEW ══════════════════════════════════════════════════ */}
       {viewMode === "list" && (
@@ -588,7 +592,7 @@ export default function NearbyMap() {
               {filtered.length} result{filtered.length !== 1 ? "s" : ""}
             </span>
             {!userPos && (
-              <button
+              <button type="button"
                 onClick={locateUser}
                 className="flex items-center gap-1.5"
                 style={{ fontSize: 13, fontWeight: 600, color: "#0C831F" }}
@@ -654,7 +658,7 @@ export default function NearbyMap() {
               {toast.msg}
             </span>
           </div>
-          <button onClick={() => setToast(null)} aria-label="Dismiss">
+          <button type="button" onClick={() => setToast(null)} aria-label="Dismiss">
             <X style={{ width: 15, height: 15, color: "rgba(255,255,255,0.5)" }} />
           </button>
         </div>

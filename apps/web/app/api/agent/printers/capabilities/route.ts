@@ -1,5 +1,6 @@
 import { getSupabase } from "@/lib/supabase";
 import { resolveAgentToken } from "@/lib/agent-auth";
+import { safeParseJson } from "@/lib/upload-security";
 import type { PrinterCapabilities } from "@printbuddy/shared";
 import { NextRequest } from "next/server";
 
@@ -17,8 +18,9 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const { capabilities, make_and_model } = body as {
+  const parsed = await safeParseJson(req);
+  if (!parsed.ok) return parsed.response;
+  const { capabilities, make_and_model } = parsed.data as {
     capabilities: PrinterCapabilities;
     make_and_model?: string;
   };

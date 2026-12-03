@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getVendorMeData } from "@/lib/vendor-server";
 import { VendorSidebar } from "@/components/vendor/VendorSidebar";
 import { VendorTopBar } from "@/components/vendor/VendorTopBar";
+import { PlanBanner } from "@/components/vendor/PlanBanner";
 
 export default async function VendorLayout({
   children,
@@ -26,17 +27,6 @@ export default async function VendorLayout({
     pathname === "/vendor/login" || pathname.startsWith("/vendor/login/");
 
   if (isVendorLogin) {
-    return <>{children}</>;
-  }
-
-  // Public legal pages — render without auth or sidebar
-  const isLegalPage =
-    pathname === "/vendor/privacy" ||
-    pathname.startsWith("/vendor/privacy/") ||
-    pathname === "/vendor/terms" ||
-    pathname.startsWith("/vendor/terms/");
-
-  if (isLegalPage) {
     return <>{children}</>;
   }
 
@@ -64,7 +54,22 @@ export default async function VendorLayout({
     return <>{children}</>;
   }
 
-  const vendorData = await getVendorMeData(user);
+  let vendorData;
+  try {
+    vendorData = await getVendorMeData(user);
+  } catch (err) {
+    console.error("[vendor/layout] getVendorMeData failed:", err);
+    return (
+      <main className="min-h-screen flex items-center justify-center p-6 bg-zinc-50">
+        <div className="max-w-sm w-full bg-white rounded-2xl border border-zinc-200 p-6 text-center space-y-3">
+          <h1 className="text-lg font-semibold text-zinc-900">Unable to load vendor portal</h1>
+          <p className="text-sm text-zinc-500">
+            We couldn&apos;t load your shop profile right now. Please refresh and try again.
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   // Gate: redirect to onboarding if not set up yet
   if (!vendorData.onboarded || !vendorData.hasShop) {
@@ -99,6 +104,7 @@ export default async function VendorLayout({
         {/* Content */}
         <main className="pb-dashboard-main flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-8">
           <div className="max-w-6xl mx-auto">
+            <PlanBanner />
             {children}
           </div>
         </main>

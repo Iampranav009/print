@@ -1,0 +1,5 @@
+# TODO: Replace placeholder contact email and verify expiry before production launch
+Contact: mailto:security-placeholder@himmer.in
+Preferred-Languages: en
+Canonical: https://www.himmer.in/.well-known/security.txt
+Expires: 2027-12-01T00:00:00.000Z

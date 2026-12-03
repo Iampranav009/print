@@ -1,36 +1,37 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { Store } from "lucide-react";
 import { AuthComponent } from "@/components/ui/sign-up";
 import Link from "next/link";
 
-function VendorLoginContent() {
-  const searchParams = useSearchParams();
-  const nextParam = searchParams?.get("next") || "/vendor";
-  const errorParam = searchParams?.get("error");
-  const [errorMessage, setErrorMessage] = useState<string | undefined>();
-
-  useEffect(() => {
-    if (errorParam) {
-      if (errorParam === "oauth_cancelled") {
-        setErrorMessage("Google sign-in was cancelled. Please try again or sign in with email.");
-      } else if (errorParam === "oauth_init_failed") {
-        setErrorMessage("Failed to initialize Google login. Please verify Supabase settings.");
-      } else if (errorParam === "auth_callback_failed") {
-        setErrorMessage("Authentication failed during callback. Please try again.");
-      } else {
-        setErrorMessage(errorParam);
-      }
-    }
-  }, [errorParam]);
-
-  const VendorLogo = () => (
+function VendorLogo() {
+  return (
     <div className="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center shadow-md shadow-indigo-600/30">
       <Store className="w-4 h-4 text-white" />
     </div>
   );
+}
+
+function VendorLoginContent() {
+  const searchParams = useSearchParams();
+  const nextParam = searchParams?.get("next") || "/vendor";
+  const errorParam = searchParams?.get("error");
+
+  const errorMessage = useMemo(() => {
+    if (!errorParam) return undefined;
+    if (errorParam === "oauth_cancelled") {
+      return "Google sign-in was cancelled. Please try again or sign in with email.";
+    }
+    if (errorParam === "oauth_init_failed") {
+      return "Failed to initialize Google login. Please verify Supabase settings.";
+    }
+    if (errorParam === "auth_callback_failed") {
+      return "Authentication failed during callback. Please try again.";
+    }
+    return errorParam;
+  }, [errorParam]);
 
   return (
     <AuthComponent

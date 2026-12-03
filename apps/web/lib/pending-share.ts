@@ -50,3 +50,19 @@ export async function clearPendingShare(): Promise<void> {
     db.close();
   }
 }
+
+export async function clearClientSessionCaches(): Promise<void> {
+  try {
+    await clearPendingShare();
+  } catch {
+    // IndexedDB may be unavailable
+  }
+  try {
+    if (typeof caches !== "undefined") {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((key) => caches.delete(key)));
+    }
+  } catch {
+    // Cache Storage may be unavailable
+  }
+}

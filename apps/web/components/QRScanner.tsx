@@ -80,7 +80,7 @@ export function QRScanner() {
         showInvalidToast("This isn't a HIMMER code");
       }
     },
-    [router]
+    [router, showInvalidToast]
   );
 
   // Scan loop
@@ -405,6 +405,7 @@ export function QRScanner() {
         className="sr-only"
         onChange={onImageInputChange}
         aria-hidden
+        tabIndex={-1}
       />
 
       {/* Bottom Controls */}

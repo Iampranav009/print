@@ -1,10 +1,10 @@
 // Verify the shop-local OS printer through its outbound agent heartbeat.
-import { NextRequest } from "next/server";
+
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { getSupabase } from "@/lib/supabase";
+import { getVendorPrinterData } from "@/lib/vendor-server";
 
-const HEARTBEAT_WINDOW_MS = 90_000;
-export async function POST(_req: NextRequest) {
+export async function POST() {
   const authed = await createServerSupabase();
   const { data: { user } } = await authed.auth.getUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -50,28 +50,24 @@ export async function POST(_req: NextRequest) {
     );
   }
 
-  // All real printers use the shop-local agent, including Wi-Fi and network.
-  {
-    const { data: agent } = await supabase
-      .from("agents")
-      .select("last_heartbeat")
-      .eq("shop_id", shop.id)
-      .order("last_heartbeat", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    const lastMs = agent?.last_heartbeat ? new Date(agent.last_heartbeat).getTime() : 0;
-    const seenMs = printer.last_seen_at ? new Date(printer.last_seen_at).getTime() : 0;
-    const online = !!printer.os_printer_name && printer.online === true && lastMs > 0 && Date.now() - lastMs < HEARTBEAT_WINDOW_MS && seenMs > 0 && Date.now() - seenMs < HEARTBEAT_WINDOW_MS;
-
-    return Response.json({
-      ok: online,
-      mode: "real",
-      connection_type: printer.connection_type,
-      message: online
-        ? "The agent is connected and the selected printer is installed on the shop computer."
-        : "Waiting for the agent to confirm the selected printer. Check that the agent is running and the printer is installed; allow up to 30 seconds after saving.",
-      last_heartbeat_at: agent?.last_heartbeat ?? null,
-    });
+  // Same readiness rules as GET /api/vendor/printer (heartbeat, discovery, colour routing, paper faults).
+  let data;
+  try {
+    data = await getVendorPrinterData(shop.id);
+  } catch {
+    return Response.json({ ok: false, error: "Could not check the printer right now." }, { status: 503 });
   }
-
+  const online = data.status.online;
+  const fault = data.printer?.status === "paper_jam" || data.printer?.status === "out_of_paper";
+  return Response.json({
+    ok: online,
+    mode: "real",
+    connection_type: printer.connection_type,
+    message: online
+      ? "The agent is connected and the selected printer is installed on the shop computer."
+      : fault
+        ? "The printer reports a paper jam or is out of paper. Fix it, then verify again."
+        : "Waiting for the agent to confirm the selected printer. Check that the agent is running and the printer is installed; allow up to 30 seconds after saving.",
+    last_heartbeat_at: data.agent?.last_heartbeat ?? null,
+  });
 }

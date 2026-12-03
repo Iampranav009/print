@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { scheduleCleanup } from "@/lib/retention";
+import { isValidUuid } from "@/lib/upload-security";
 
 // Public display data: names and progress only. Never return the PDF path,
 // release code, payment identifiers, phone number or customer account ID.
@@ -9,6 +10,9 @@ export async function GET(
   { params }: { params: Promise<{ shopId: string }> }
 ) {
   const { shopId } = await params;
+  if (!isValidUuid(shopId)) {
+    return Response.json({ error: "Invalid shopId" }, { status: 400 });
+  }
   const supabase = getSupabase();
   scheduleCleanup();
   const results = await Promise.all([
@@ -58,7 +62,6 @@ export async function GET(
     display_name: job.display_name || "Customer",
     status: job.status,
     price_paise: job.price_paise,
-    release_code: null,
     created_at: job.created_at,
     updated_at: job.updated_at,
     needs_attention: job.status === "printing" &&

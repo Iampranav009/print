@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { SiteHeader, SiteFooter } from "./SiteChrome";
 import { LaunchFilm } from "./LaunchFilm";
-import { RevealObserver } from "./VendorInteractive";
+import { RevealObserver } from "./RevealObserver";
 import { printFaqs } from "./faq-data";
 
 const proof = [
@@ -42,13 +42,13 @@ export function Homepage() {
           <h1>From your phone.<br />To the page.<br /><em>Just like that.</em></h1>
           <p className="hp-lead">Upload a document, see the exact price, pay with UPI and collect it at a shop near you.</p>
           <div className="hp-actions">
-            <Link href="/app/print" className="hp-cta">Print a document <span><ArrowUpRight size={20} strokeWidth={2.4} /></span></Link>
+            <Link prefetch={false} href="/app/print" className="hp-cta">Print a document <span><ArrowUpRight size={20} strokeWidth={2.4} /></span></Link>
             <Link href="/for-vendors" className="hp-link">I run a print shop <ArrowRight size={18} /></Link>
           </div>
           <ul className="hp-checks"><li><i><Check size={13} strokeWidth={3.2} /></i>No app download</li><li><i><Check size={13} strokeWidth={3.2} /></i>Price before payment</li><li><i><Check size={13} strokeWidth={3.2} /></i>Pay with UPI</li></ul>
         </div>
         <figure className="hp-visual">
-          <Image src="/images/brand/himmer-print-flow.png" alt="A phone scanning a shop QR code next to a printer" width={1344} height={768} priority sizes="(max-width: 900px) 100vw, 50vw" />
+          <Image src="/images/brand/himmer-print-flow.webp" alt="A phone scanning a shop QR code next to a printer" width={1344} height={752} priority sizes="(max-width: 900px) 100vw, 50vw" />
           <div className="hp-chip hp-chip-a" aria-hidden="true"><span className="hp-chip-ico"><Lock size={16} /></span><span><strong>Price locked</strong><small>₹36.00 · 12 pages</small></span></div>
           <div className="hp-chip hp-chip-b" aria-hidden="true"><span className="hp-chip-ico"><Printer size={16} /></span><span><strong>Printing now</strong><small>Show your code</small></span></div>
           <figcaption><span className="hp-cap-ico"><QrCode size={22} /></span><span><strong>Your local printer. Now connected.</strong><small>Scan the shop QR to start.</small></span></figcaption>
@@ -58,7 +58,16 @@ export function Homepage() {
 
     <div className="hm-wrap"><ul className="hp-proof">{proof.map(([Icon, label]) => <li key={label}><span><Icon size={22} strokeWidth={2} /></span>{label}</li>)}</ul></div>
 
-    <LaunchFilm />
+    <section id="film" className="hm-section hm-wrap hm-film-section" aria-labelledby="film-title">
+      <div className="hm-section-heading">
+        <div>
+          <p className="hm-eyebrow"><span /> SEE IT IN ACTION</p>
+          <h2 id="film-title">Watch a print happen,<br />start to finish.</h2>
+        </div>
+        <p>Scan the QR. Upload from your phone. Pay with UPI. Pick up your print. No app to download, no WhatsApp, no waiting. <strong>Turn the sound on</strong> for the full story.</p>
+      </div>
+      <LaunchFilm />
+    </section>
 
     <section id="how-it-works" className="hp-section hm-wrap">
       <Reveal><div className="hp-head"><p className="hp-eyebrow"><span /> HOW IT WORKS</p><h2>A few taps.<br />A fresh stack of pages.</h2></div></Reveal>
@@ -91,7 +100,7 @@ export function Homepage() {
       <Reveal className="hp-final">
         <h2>Scan. Pay. Print.</h2>
         <p>Your next print is a few taps away.</p>
-        <Link href="/app/print" className="hp-cta hp-cta-light">Start printing <span><ArrowUpRight size={20} strokeWidth={2.4} /></span></Link>
+        <Link prefetch={false} href="/app/print" className="hp-cta hp-cta-light">Start printing <span><ArrowUpRight size={20} strokeWidth={2.4} /></span></Link>
         <Printer className="hp-final-ico" size={260} strokeWidth={1} aria-hidden="true" />
       </Reveal>
     </section>

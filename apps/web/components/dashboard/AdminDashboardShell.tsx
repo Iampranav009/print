@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { AdminSidebar, type AdminSection } from "./AdminSidebar";
 import { AdminSections } from "./AdminSections";
 import { AdminAnalytics } from "./AdminAnalytics";
 import { AdminPayouts } from "./AdminPayouts";
 import { AdminVendors } from "./AdminVendors";
+import { AdminSubscriptions } from "./AdminSubscriptions";
 import { AdminPrinters } from "./AdminPrinters";
 import { AdminBankVerifications } from "./AdminBankVerifications";
 import { DashboardClient } from "@/app/dashboard/DashboardClient";
@@ -22,6 +23,7 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   payouts: "Payout requests",
   bankVerifications: "Bank verifications",
   vendors: "Vendors",
+  subscriptions: "Subscriptions",
   printers: "Printers",
   shops: "Shops",
   invites: "Vendor invites",
@@ -33,30 +35,33 @@ const VALID_SECTIONS: AdminSection[] = [
   "payouts",
   "bankVerifications",
   "vendors",
+  "subscriptions",
   "printers",
   "shops",
   "invites",
 ];
 
-function readInitialSection(): AdminSection {
-  if (typeof window === "undefined") return "overview";
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored && (VALID_SECTIONS as string[]).includes(stored)) {
-      return stored as AdminSection;
-    }
-  } catch {
-    // ignore
-  }
-  return "overview";
-}
-
 export function AdminDashboardShell({ adminEmail }: Props) {
-  const [section, setSection] = useState<AdminSection>(readInitialSection);
+  const [section, setSection] = useState<AdminSection>("overview");
+  const hydratedRef = useRef(false);
   const [pendingPayouts, setPendingPayouts] = useState(0);
   const [pendingBankVerifications, setPendingBankVerifications] = useState(0);
 
   useEffect(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored && (VALID_SECTIONS as string[]).includes(stored)) {
+        setTimeout(() => setSection(stored as AdminSection), 0);
+      }
+    } catch {
+      // ignore
+    } finally {
+      hydratedRef.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEY, section);
     } catch {
@@ -120,6 +125,7 @@ export function AdminDashboardShell({ adminEmail }: Props) {
               <AdminBankVerifications onCountChange={setPendingBankVerifications} />
             )}
             {section === "vendors" && <AdminVendors />}
+            {section === "subscriptions" && <AdminSubscriptions />}
             {section === "printers" && <AdminPrinters />}
             {section === "shops" && <AdminSections showShopsOnly />}
             {section === "invites" && <AdminSections showInvitesOnly />}

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
 import { PrinterConnectionCard } from "./PrinterConnectionCard";
+import { useFocusTrap } from "./Modal";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -18,8 +19,10 @@ import {
   Menu,
   Wallet,
   Lock,
+  CreditCard,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { clearClientSessionCaches } from "@/lib/pending-share";
 
 interface VendorSidebarProps {
   userName: string | null;
@@ -40,6 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/vendor", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/vendor/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/vendor/payouts", label: "Wallet", icon: Wallet },
+  { href: "/vendor/plans", label: "Plan", icon: CreditCard },
   { href: "/vendor/shop", label: "Shop", icon: Store },
   { href: "/vendor/printer", label: "Printer", icon: Printer },
   { href: "/vendor/bank", label: "Payout details", icon: Landmark },
@@ -111,6 +115,7 @@ function SidebarContent({
   const handleSignOut = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
+    await clearClientSessionCaches();
     router.push("/vendor/login");
   };
 
@@ -206,6 +211,8 @@ function SidebarContent({
 
 export function VendorSidebar(props: VendorSidebarProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  useFocusTrap(drawerRef, drawerOpen, () => setDrawerOpen(false));
 
   return (
     <>
@@ -216,9 +223,11 @@ export function VendorSidebar(props: VendorSidebarProps) {
 
       {/* Mobile hamburger button */}
       <button
+        type="button"
         onClick={() => setDrawerOpen(true)}
         className="lg:hidden fixed top-4 left-4 z-40 p-2 rounded-xl bg-white border border-zinc-200 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
         aria-label="Open navigation menu"
+        aria-expanded={drawerOpen}
       >
         <Menu className="w-5 h-5 text-zinc-700" />
       </button>
@@ -234,7 +243,11 @@ export function VendorSidebar(props: VendorSidebarProps) {
 
       {/* Mobile drawer */}
       <aside
-        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 transition-transform duration-300 ${
+        ref={drawerRef}
+        inert={!drawerOpen}
+        aria-hidden={!drawerOpen}
+        tabIndex={-1}
+        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 transition-transform duration-300 outline-none ${
           drawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
         aria-label="Mobile navigation"
@@ -242,6 +255,7 @@ export function VendorSidebar(props: VendorSidebarProps) {
         <div className="relative h-full">
           <SidebarContent {...props} onNavClick={() => setDrawerOpen(false)} />
           <button
+            type="button"
             onClick={() => setDrawerOpen(false)}
             className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
             aria-label="Close navigation menu"

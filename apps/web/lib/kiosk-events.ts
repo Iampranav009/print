@@ -16,7 +16,6 @@
 export interface UploadStartEvent {
   type: "upload:start";
   sessionId: string;
-  fileName: string;
   fileCount: number;
   sentAt: string;
 }
@@ -31,7 +30,6 @@ export interface UploadProgressEvent {
 export interface UploadDoneEvent {
   type: "upload:done";
   sessionId: string;
-  fileName: string;
   pageCount: number;
   sentAt: string;
 }
@@ -39,8 +37,6 @@ export interface UploadDoneEvent {
 export interface CheckoutOpenedEvent {
   type: "checkout:opened";
   sessionId: string;
-  amountPaise: number;
-  fileName: string;
   sentAt: string;
 }
 
@@ -55,7 +51,8 @@ export interface CheckoutDismissedEvent {
 export interface PaymentSuccessEvent {
   type: "payment:success";
   jobId: string;
-  amountPaise: number;
+  // Ignored/stripped by broadcastToKiosk (channel is anonymous-readable).
+  amountPaise?: number;
   fileName?: string;
   sentAt: string;
 }
@@ -70,14 +67,14 @@ export interface PaymentFailedEvent {
 export interface PrintStartedEvent {
   type: "print:started";
   jobId: string;
-  fileName?: string;
+  fileName?: string; // stripped by broadcastToKiosk
   sentAt: string;
 }
 
 export interface PrintCompletedEvent {
   type: "print:completed";
   jobId: string;
-  fileName?: string;
+  fileName?: string; // stripped by broadcastToKiosk
   sentAt: string;
 }
 
@@ -111,6 +108,19 @@ export const KIOSK_BROADCAST_EVENT = "kiosk-live" as const;
 
 export function kioskChannelName(shopId: string): string {
   return `kiosk:${shopId}`;
+}
+
+// The kiosk channel is a public Realtime broadcast: anyone with the anon key
+// can subscribe. Never put file names or amounts on it; every sender goes
+// through this so legacy callers that still pass them are made safe too.
+export function sanitizeKioskEvent(event: KioskEvent): KioskEvent {
+  const { fileName: _f, amountPaise: _a, ...safe } = event as KioskEvent & {
+    fileName?: string;
+    amountPaise?: number;
+  };
+  void _f;
+  void _a;
+  return safe as KioskEvent;
 }
 
 // Random-ish session id — good enough for distinguishing concurrent

@@ -1,9 +1,10 @@
-const CACHE = "printbuddy-pages-v2";
-const STATIC = "printbuddy-static-v3";
+const CACHE = "printbuddy-pages-v3";
+const STATIC = "printbuddy-static-v4";
 const SHARE_DB = "printbuddy-share-target";
 const SHARE_STORE = "pending";
 const SHARE_KEY = "latest";
 const MAX_SHARED_BYTES = 50 * 1024 * 1024;
+
 // PDFs and any image; HEIC from iPhones can arrive with an empty type, so check the name too.
 function isPrintableShare(file) {
   return file.type === "application/pdf" || file.type.startsWith("image/") || /\.(pdf|heic|heif)$/i.test(file.name);
@@ -34,13 +35,24 @@ async function saveSharedFiles(payload) {
   db.close();
 }
 
-function shouldBypass(url) {
-  return (
-    url.includes("/api/") ||
-    url.includes("cashfree.com") ||
-    url.includes("supabase.co") ||
-    url.startsWith("chrome-extension")
-  );
+const PRIVATE_PREFIXES = ["/app", "/vendor", "/dashboard", "/j", "/kiosk", "/auth"];
+
+function isPrivateOrUncacheableRequest(url, request) {
+  if (url.origin !== self.location.origin) return true;
+  if (url.pathname.startsWith("/api/")) return true;
+  if (url.searchParams.has("_rsc")) return true;
+  if (PRIVATE_PREFIXES.some((prefix) => url.pathname === prefix || url.pathname.startsWith(prefix + "/"))) {
+    return true;
+  }
+  if (request.headers.get("authorization")) return true;
+  return false;
+}
+
+function isCacheableResponse(res) {
+  if (!res || !res.ok || res.redirected || res.type !== "basic") return false;
+  const cc = (res.headers.get("cache-control") || "").toLowerCase();
+  if (cc.includes("no-store") || cc.includes("private")) return false;
+  return true;
 }
 
 self.addEventListener("install", (e) => {
@@ -101,18 +113,20 @@ self.addEventListener("fetch", (e) => {
   }
 
   if (request.method !== "GET") return;
-  if (shouldBypass(request.url)) return;
+  if (isPrivateOrUncacheableRequest(url, request)) return;
 
   // Only content-hashed files are safe to cache forever. Dev chunks keep one URL while their
   // contents change, so cache-first would serve stale scripts after every edit.
-  if (request.url.includes("/_next/static/") && /\/[^/?]*[0-9a-f]{8,}[^/?]*(\?|$)/i.test(url.pathname + url.search)) {
+  if (url.pathname.includes("/_next/static/") && /\/[^/?]*[0-9a-f]{8,}[^/?]*(\?|$)/i.test(url.pathname + url.search)) {
     e.respondWith(
       caches.open(STATIC).then((cache) =>
         cache.match(request).then(
           (hit) =>
             hit ||
             fetch(request).then((res) => {
-              cache.put(request, res.clone());
+              if (isCacheableResponse(res)) {
+                cache.put(request, res.clone());
+              }
               return res;
             })
         )
@@ -121,11 +135,11 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Pages and other assets: network-first, cache as fallback
+  // Public pages and assets: network-first, cache as fallback only when cacheable
   e.respondWith(
     fetch(request)
       .then((res) => {
-        if (res.ok) {
+        if (isCacheableResponse(res)) {
           const clone = res.clone();
           caches.open(CACHE).then((c) => c.put(request, clone));
         }

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { clearClientSessionCaches } from "@/lib/pending-share";
 import { ShieldAlert, LogOut } from "lucide-react";
 
 export function AdminNotAuthorised({ email }: { email: string | null }) {
@@ -10,6 +11,7 @@ export function AdminNotAuthorised({ email }: { email: string | null }) {
   const handleSignOut = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
+    await clearClientSessionCaches();
     router.push("/login");
   };
 

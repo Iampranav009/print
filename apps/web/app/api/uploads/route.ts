@@ -5,6 +5,7 @@
 
 import { getSupabase } from "@/lib/supabase";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
+import { isValidUuid } from "@/lib/upload-security";
 import { NextRequest } from "next/server";
 import crypto from "crypto";
 
@@ -25,14 +26,19 @@ export async function POST(req: NextRequest) {
   const { data: { user } } = await authed.auth.getUser();
   if (!user) return Response.json({ error: "Sign in to upload a document." }, { status: 401 });
 
-  const body = (await req.json()) as UploadBody;
+  let body: UploadBody;
+  try {
+    body = (await req.json()) as UploadBody;
+  } catch {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
   // Accept both { mime, size } and { mimeType, fileSize } — Anti Gravity's
   // rewrite of the print page uses the second set.
   const mime = body.mime ?? body.mimeType;
   const size = body.size ?? body.fileSize;
-  const rawShopId = body.shopId?.trim();
-  if (rawShopId && rawShopId !== "virtual" && !/^[0-9a-f-]{36}$/.test(rawShopId)) {
+  const rawShopId = typeof body.shopId === "string" ? body.shopId.trim() : undefined;
+  if (rawShopId && rawShopId !== "virtual" && !isValidUuid(rawShopId)) {
     return Response.json({ error: "Invalid shopId" }, { status: 400 });
   }
   const shopId = rawShopId || "virtual";
@@ -62,7 +68,7 @@ export async function POST(req: NextRequest) {
 
   const ext =
     mime === "application/pdf" ? "pdf" : mime === "image/jpeg" ? "jpg" : "png";
-  const filePath = `${shopId}/${crypto.randomUUID()}.${ext}`;
+  const filePath = `${shopId}/${user.id}/${crypto.randomUUID()}.${ext}`;
 
   const supabase = getSupabase();
   const { data, error } = await supabase.storage
@@ -72,7 +78,7 @@ export async function POST(req: NextRequest) {
   if (error || !data) {
     console.error("[uploads] createSignedUploadUrl failed", error);
     return Response.json(
-      { error: "Failed to create upload URL", detail: error?.message },
+      { error: "Failed to create upload URL" },
       { status: 500 }
     );
   }

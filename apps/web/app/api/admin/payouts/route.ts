@@ -6,6 +6,7 @@
 import { NextRequest } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
+import { isValidUuid, safeParseJson } from "@/lib/upload-security";
 
 export async function GET(req: NextRequest) {
   const gate = await requireAdmin();
@@ -26,7 +27,10 @@ export async function GET(req: NextRequest) {
   }
 
   const { data: requests, error } = await query;
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[admin/payouts] GET failed:", error);
+    return Response.json({ error: "Failed to load payout requests" }, { status: 500 });
+  }
 
   const shopIds = Array.from(new Set((requests ?? []).map((r) => r.shop_id as string)));
   const [{ data: shops }, { data: banks }] = await Promise.all([
@@ -62,19 +66,49 @@ interface PatchBody {
   admin_note?: string;
 }
 
+const ALLOWED_PAYOUT_TRANSITIONS: Record<string, string[]> = {
+  pending: ["approved", "rejected"],
+  approved: ["paid", "rejected"],
+  paid: [],
+  rejected: [],
+};
+
 export async function PATCH(req: NextRequest) {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
-  const body = (await req.json()) as PatchBody;
+  const parsed = await safeParseJson<PatchBody>(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
   if (!body.id || !body.status) {
     return Response.json({ error: "id and status are required" }, { status: 400 });
+  }
+  if (!isValidUuid(body.id)) {
+    return Response.json({ error: "Invalid payout request ID" }, { status: 400 });
   }
   if (!["approved", "rejected", "paid"].includes(body.status)) {
     return Response.json({ error: "invalid status" }, { status: 400 });
   }
 
   const supabase = getSupabase();
+  const { data: existing, error: fetchErr } = await supabase
+    .from("payout_requests")
+    .select("id, status")
+    .eq("id", body.id)
+    .maybeSingle();
+
+  if (fetchErr || !existing) {
+    return Response.json({ error: "Payout request not found" }, { status: 404 });
+  }
+
+  const allowedNext = ALLOWED_PAYOUT_TRANSITIONS[existing.status as string] ?? [];
+  if (!allowedNext.includes(body.status)) {
+    return Response.json(
+      { error: `Invalid payout status transition from ${existing.status} to ${body.status}` },
+      { status: 409 }
+    );
+  }
+
   const { data, error } = await supabase
     .from("payout_requests")
     .update({
@@ -84,9 +118,16 @@ export async function PATCH(req: NextRequest) {
       processed_at: new Date().toISOString(),
     })
     .eq("id", body.id)
+    .eq("status", existing.status)
     .select()
-    .single();
+    .maybeSingle();
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[admin/payouts] PATCH failed", error);
+    return Response.json({ error: "Failed to update payout request" }, { status: 500 });
+  }
+  if (!data) {
+    return Response.json({ error: "Payout request status changed concurrently" }, { status: 409 });
+  }
   return Response.json({ request: data });
 }

@@ -6,9 +6,9 @@ export const printFaqs = [
 ];
 
 export const vendorFaqs = [
-  { q: "Is there a subscription or setup fee?", a: "No. Joining is free and there is no monthly subscription. HIMMER charges a flat 2% platform fee on online payments only. Cash orders carry no fee." },
+  { q: "Is there a subscription or setup fee?", a: "Joining is free and every new shop gets a 7-day free trial with no payment and no setup. After the trial you choose Plus (₹299 a month, up to 2,000 prints) or Pro (₹599 a month, unlimited prints). HIMMER currently charges no commission on your print earnings." },
   { q: "Do I need to buy any new hardware?", a: "No. HIMMER runs on the Windows PC and printer you already use. If your shop has no usable PC, a Raspberry Pi can run the Print Agent instead." },
-  { q: "How and when do I get paid?", a: "Customers pay by UPI before their job prints. Your online earnings, minus the 2% fee, build up as an available balance. You request a payout from your dashboard, and it is sent to your bank account or UPI ID after our team reviews it. Payouts unlock once your payout details are verified." },
+  { q: "How and when do I get paid?", a: "Customers pay by UPI before their job prints. Your online earnings build up as an available balance. You request a payout from your dashboard, and it is sent to your bank account or UPI ID after our team reviews it. Payouts unlock once your payout details are verified." },
   { q: "Who sets the prices?", a: "You do. Set your own rates for black & white, colour, A3 and double-sided prints. Customers see the exact total before they pay." },
   { q: "Which computers and printers work?", a: "Windows 10 or 11 (64-bit) is the main edition. A legacy edition supports Windows 7 SP1, and Raspberry Pi or Linux machines use CUPS. Any printer already set up on that machine works, and you can use separate printers for colour and black & white." },
   { q: "What file types can customers print?", a: "Customers can upload PDF, JPG and PNG files from their phone." },

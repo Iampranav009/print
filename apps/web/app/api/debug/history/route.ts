@@ -5,12 +5,11 @@
 // before auth wiring or from unauthed API calls). Read-only, safe to hit
 // as often as needed.
 
-import { NextRequest } from "next/server";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
@@ -24,7 +23,7 @@ export async function GET(_req: NextRequest) {
     { count: myJobs },
     { count: orphanedJobs },
     { data: recentOrphans },
-    { data: schemaProbe, error: schemaErr },
+    { error: schemaErr },
   ] = await Promise.all([
     supabase.from("print_jobs").select("*", { count: "exact", head: true }),
     user
@@ -73,7 +72,7 @@ export async function GET(_req: NextRequest) {
 // against the current session's shop bindings. Attaches them to the
 // signed-in user. Only touches rows that currently have user_id IS NULL,
 // so it's safe to run repeatedly.
-export async function POST(_req: NextRequest) {
+export async function POST() {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
@@ -84,7 +83,10 @@ export async function POST(_req: NextRequest) {
     .is("user_id", null)
     .select("id");
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[debug/history] POST failed:", error);
+    return Response.json({ error: "Backfill failed" }, { status: 500 });
+  }
   return Response.json({
     claimed_jobs: data?.length ?? 0,
     user_id: gate.user!.id,

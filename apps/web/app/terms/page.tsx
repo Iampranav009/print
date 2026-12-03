@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { SiteHeader, SiteFooter } from "@/components/marketing/SiteChrome";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-
+import { JsonLd } from "@/components/seo/JsonLd";
+import { breadcrumbSchema, getSchemaSiteUrl } from "@/components/seo/schemas";
 
 import type { Metadata } from "next";
+
+const siteUrl = getSchemaSiteUrl();
 
 export const metadata: Metadata = {
   title: "Terms & Conditions",
@@ -14,18 +17,27 @@ export const metadata: Metadata = {
     description: "The simple rules for using HIMMER to print at local shops: what you can print, pricing, payments and refunds.",
     url: "/terms",
     siteName: "HIMMER",
+    locale: "en_IN",
     type: "website",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "HIMMER Terms & Conditions" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Terms & Conditions — HIMMER",
     description: "The simple rules for using HIMMER to print at local shops: what you can print, pricing, payments and refunds.",
+    images: ["/opengraph-image"],
   },
 };
 
 export default function TermsPage() {
   return (
     <div className="hm-site" id="top">
+      <JsonLd
+        schema={breadcrumbSchema([
+          { name: "Home", url: siteUrl },
+          { name: "Terms & Conditions", url: `${siteUrl}/terms` },
+        ])}
+      />
       <SiteHeader />
       <Breadcrumbs crumbs={[{ label: "Home", href: "/" }, { label: "Terms & Conditions" }]} />
       <main id="main-content" className="hm-wrap hm-prose" style={{ maxWidth: 720, padding: "3rem 1.5rem 5rem" }}>

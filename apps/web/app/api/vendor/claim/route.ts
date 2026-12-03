@@ -6,6 +6,7 @@ import { NextRequest } from "next/server";
 import { createHash } from "node:crypto";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { getSupabase } from "@/lib/supabase";
+import { safeParseJson } from "@/lib/upload-security";
 
 interface Body {
   token: string;
@@ -16,8 +17,10 @@ export async function POST(req: NextRequest) {
   const { data: { user } } = await authed.auth.getUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { token } = (await req.json()) as Body;
-  if (!token?.trim()) {
+  const parsed = await safeParseJson<Body>(req);
+  if (!parsed.ok) return parsed.response;
+  const token = typeof parsed.data.token === "string" ? parsed.data.token.trim() : "";
+  if (!token || token.length > 256) {
     return Response.json({ error: "Missing token" }, { status: 400 });
   }
 
@@ -60,11 +63,28 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { error: shopErr } = await supabase
+  const { data: claimedShop, error: shopErr } = await supabase
     .from("shops")
     .update({ owner_id: user.id })
-    .eq("id", invite.shop_id);
-  if (shopErr) return Response.json({ error: shopErr.message }, { status: 500 });
+    .eq("id", invite.shop_id)
+    .is("owner_id", null)
+    .select("id")
+    .maybeSingle();
+  if (shopErr) {
+    console.error("[vendor/claim] shop update failed:", shopErr);
+    return Response.json({ error: "Could not claim shop" }, { status: 500 });
+  }
+  if (!claimedShop) {
+    const { data: alreadyMine } = await supabase
+      .from("shops")
+      .select("id")
+      .eq("id", invite.shop_id)
+      .eq("owner_id", user.id)
+      .maybeSingle();
+    if (!alreadyMine) {
+      return Response.json({ error: "Shop has already been claimed" }, { status: 409 });
+    }
+  }
 
   await supabase
     .from("vendor_invites")

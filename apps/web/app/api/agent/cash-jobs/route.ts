@@ -1,5 +1,7 @@
 import { getSupabase } from "@/lib/supabase";
+import { broadcastToKiosk } from "@/lib/kiosk-broadcast";
 import { resolveAgentToken } from "@/lib/agent-auth";
+import { isValidUuid, safeParseJson } from "@/lib/upload-security";
 import { NextRequest } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -23,8 +25,10 @@ export async function POST(req: NextRequest) {
   const agent = await resolveAgentToken(req.headers.get("authorization"));
   if (!agent) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await req.json().catch(() => ({})) as { jobId?: string; decision?: "received" | "not_received" };
-  if (!body.jobId || !["received", "not_received"].includes(body.decision ?? "")) {
+  const parsed = await safeParseJson<{ jobId?: string; decision?: "received" | "not_received" }>(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
+  if (!isValidUuid(body.jobId) || !["received", "not_received"].includes(body.decision ?? "")) {
     return Response.json({ error: "Invalid cash payment decision" }, { status: 400 });
   }
 
@@ -43,17 +47,29 @@ export async function POST(req: NextRequest) {
     .eq("shop_id", agent.shopId)
     .eq("payment_method", "cash")
     .eq("status", "awaiting_payment")
-    .select("id, status")
+    .select("id, status, shop_id, price_paise, display_name")
     .maybeSingle();
 
   if (error) return Response.json({ error: "Could not confirm cash payment" }, { status: 500 });
   if (!job) return Response.json({ error: "Cash request is no longer pending" }, { status: 409 });
 
-  await supabase.from("payments").update({
+  const { error: paymentError } = await supabase.from("payments").update({
     status: accepted ? "captured" : "failed",
     confirmed_at: now,
     confirmed_by_agent_id: agent.agentId,
   }).eq("print_job_id", body.jobId).eq("payment_method", "cash");
+  // The job state is already final (a retry would 409), so report the bookkeeping failure without failing the agent call.
+  if (paymentError) console.error("[cash-jobs] payments update failed", { jobId: body.jobId, paymentError });
 
-  return Response.json({ ok: true, status: job.status });
+  if (accepted) {
+    await broadcastToKiosk(job.shop_id, {
+      type: "payment:success",
+      jobId: job.id,
+      amountPaise: job.price_paise ?? 0,
+      fileName: job.display_name ?? undefined,
+      sentAt: now,
+    });
+  }
+
+  return Response.json({ ok: true, status: job.status, paymentRecorded: !paymentError });
 }

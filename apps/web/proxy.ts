@@ -103,11 +103,11 @@ export async function proxy(req: NextRequest) {
     return createRedirect(vendorLoginUrl);
   }
 
-  const AUTHED_ROOTS = ["/app", "/dashboard"];
+  const AUTHED_ROOTS = ["/app", "/dashboard", "/j"];
   if (AUTHED_ROOTS.some((p) => pathname === p || pathname.startsWith(p + "/")) && !authenticated) {
     const loginUrl = req.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("next", pathname + req.nextUrl.search);
+    loginUrl.searchParams.set("next", safeAuthNext(pathname + req.nextUrl.search, "/app/print"));
     return createRedirect(loginUrl);
   }
 
@@ -131,6 +131,7 @@ export const config = {
     "/app/:path*",
     "/vendor/:path*",
     "/dashboard/:path*",
+    "/j/:path*",
     "/login",
     "/auth/callback",
   ],

@@ -2,3 +2,6 @@ pyinstaller==6.22.0
 requests==2.32.5
 pillow==12.1.1
 pystray==0.19.5
+customtkinter==6.0.0
+darkdetect==0.8.0
+packaging==26.3

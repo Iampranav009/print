@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { SiteHeader, SiteFooter } from "@/components/marketing/SiteChrome";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { breadcrumbSchema, getSchemaSiteUrl } from "@/components/seo/schemas";
 
 import type { Metadata } from "next";
+
+const siteUrl = getSchemaSiteUrl();
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -13,18 +17,27 @@ export const metadata: Metadata = {
     description: "What HIMMER collects, why, and how your documents are deleted after printing.",
     url: "/privacy",
     siteName: "HIMMER",
+    locale: "en_IN",
     type: "website",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "HIMMER Privacy Policy" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Privacy Policy — HIMMER",
     description: "What HIMMER collects, why, and how your documents are deleted after printing.",
+    images: ["/opengraph-image"],
   },
 };
 
 export default function PrivacyPage() {
   return (
     <div className="hm-site" id="top">
+      <JsonLd
+        schema={breadcrumbSchema([
+          { name: "Home", url: siteUrl },
+          { name: "Privacy Policy", url: `${siteUrl}/privacy` },
+        ])}
+      />
       <SiteHeader />
       <Breadcrumbs crumbs={[{ label: "Home", href: "/" }, { label: "Privacy Policy" }]} />
       <main id="main-content" className="hm-wrap hm-prose" style={{ maxWidth: 720, padding: "3rem 1.5rem 5rem" }}>

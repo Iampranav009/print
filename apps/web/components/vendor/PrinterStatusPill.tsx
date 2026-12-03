@@ -7,6 +7,7 @@ import { Printer } from "lucide-react";
 export interface PrinterStatusData {
   mode: "test" | "real";
   online: boolean;
+  printer_status?: string | null;
   connection_type?: string | null;
   last_seen_at?: string | null;
   printer_name?: string | null;
@@ -25,16 +26,10 @@ export function PrinterStatusPill({
   isLink = true,
   className = "",
 }: PrinterStatusPillProps) {
-  const [status, setStatus] = useState<PrinterStatusData | null>(initialStatus ?? null);
+  const [polledStatus, setPolledStatus] = useState<PrinterStatusData | null>(null);
+  const status = initialStatus !== undefined ? initialStatus : polledStatus;
 
-  // Sync if prop changes
-  useEffect(() => {
-    if (initialStatus !== undefined) {
-      setStatus(initialStatus);
-    }
-  }, [initialStatus]);
-
-  // If status is not provided via prop, fetch and poll every 30s
+  // If status is not provided via prop, fetch and poll every 5s
   useEffect(() => {
     if (initialStatus !== undefined) return;
 
@@ -45,9 +40,10 @@ export function PrinterStatusPill({
         if (!res.ok) throw new Error("Printer status unavailable");
         if (res.ok && active) {
           const data = await res.json();
-          setStatus({
+          setPolledStatus({
             mode: data.status?.mode ?? (data.shop?.virtual_mode ? "test" : "real"),
             online: !!data.status?.online,
+            printer_status: data.status?.printer_status ?? data.printer?.status ?? null,
             connection_type: data.printer?.connection_type ?? null,
             last_seen_at: data.status?.last_seen_at ?? null,
             printer_name: data.printer?.bw_os_printer_name || data.printer?.os_printer_name || null,
@@ -55,7 +51,7 @@ export function PrinterStatusPill({
           });
         }
       } catch {
-        if (active) setStatus(null);
+        if (active) setPolledStatus(null);
       }
     };
 
@@ -73,6 +69,7 @@ export function PrinterStatusPill({
   const isTest = status?.mode === "test";
   const isConfigured = Boolean(status?.printer_name || status?.connection_type || status?.online);
   const isOnline = Boolean(status?.online);
+  const hwStatus = status?.printer_status;
 
   let badgeClass = "bg-zinc-100 text-zinc-600 border-zinc-200/60";
   let label = "Checking...";
@@ -89,6 +86,14 @@ export function PrinterStatusPill({
       badgeClass = "bg-zinc-100 text-zinc-600 border-zinc-200/60";
       label = status.agent_connected ? "Choose a printer" : "Connect shop app";
       dotOrIcon = <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 shrink-0" />;
+    } else if (hwStatus === "paper_jam") {
+      badgeClass = "bg-amber-100 text-amber-800 border-amber-200/60";
+      label = "Paper jam";
+      dotOrIcon = <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0 animate-pulse" />;
+    } else if (hwStatus === "out_of_paper") {
+      badgeClass = "bg-amber-100 text-amber-800 border-amber-200/60";
+      label = "Out of paper";
+      dotOrIcon = <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0 animate-pulse" />;
     } else if (isOnline) {
       badgeClass = "bg-emerald-100 text-emerald-700 border-emerald-200/60";
       label = "Online";

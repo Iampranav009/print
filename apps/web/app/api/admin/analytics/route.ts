@@ -4,7 +4,6 @@
 // Cashfree platform share, net owed to vendors, and a per-shop breakdown so
 // the admin can spot outliers.
 
-import { NextRequest } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
 
@@ -19,7 +18,7 @@ const PAID_STATUSES = [
   "printed",
 ];
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 

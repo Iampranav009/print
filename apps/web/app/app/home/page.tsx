@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { ChevronRight, Clock, FileText, MapPin, Printer, ShieldCheck, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { fetchUserJobs } from "@/lib/jobs";
+import { fetchUserJobsSafe } from "@/lib/jobs";
 import { formatRelativeTime } from "@/lib/date-utils";
 import { StatusPill } from "@/components/StatusPill";
 import { EmptyState } from "@/components/EmptyState";
@@ -18,7 +18,9 @@ export default async function HomePage() {
   const name: string =
     user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email?.split("@")[0] || "";
   const initial = (name.trim()[0] ?? "").toUpperCase();
-  const jobs = user ? await fetchUserJobs(user.id, 3) : [];
+  const { jobs, error: jobsError } = user
+    ? await fetchUserJobsSafe(user.id, 3)
+    : { jobs: [], error: null };
 
   return (
     <div className="min-h-full pb-32">
@@ -76,7 +78,18 @@ export default async function HomePage() {
         </Link>
 
         {/* Recent prints */}
-        {jobs.length > 0 ? (
+        {jobsError ? (
+          <section>
+            <h2 className="mb-2 px-1 text-[13px] font-semibold text-secondary-label">Recent prints</h2>
+            <EmptyState
+              icon={<Clock className="h-6 w-6" aria-hidden />}
+              title="Could not load prints"
+              subtitle={jobsError}
+              actionText="View history"
+              actionHref="/app/history"
+            />
+          </section>
+        ) : jobs.length > 0 ? (
           <ListGroup
             title="Recent prints"
             action={

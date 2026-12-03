@@ -47,7 +47,6 @@ interface Job {
   paper: string;
   duplex: boolean;
   orientation: string;
-  release_code: string | null;
   razorpay_order_id: string | null;
   payment_method: "online" | "cash";
   created_at: string;
@@ -198,6 +197,8 @@ export default function JobDetailPage({
   const slowTimerRef = useRef<NodeJS.Timeout | null>(null);
   const prevStatusRef = useRef<JobStatus | null>(null);
   const pollingRef = useRef(true);
+  const jobLoadedRef = useRef(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   const isOnline = useSyncExternalStore(subscribeOnline, getOnlineStatus, () => true);
   const isOffline = !isOnline;
@@ -211,8 +212,25 @@ export default function JobDetailPage({
       try {
         const res = await fetch(`/api/jobs/${jobId}`);
         if (!res.ok) {
-          if (res.status === 404) {
+          if (res.status === 401) {
+            pollingRef.current = false;
+            window.location.replace(`/login?next=${encodeURIComponent(`/app/history/${jobId}`)}`);
+            return;
+          }
+          if (res.status === 403) {
+            setFetchError("You do not have permission to view this print job.");
+            pollingRef.current = false;
+            return;
+          }
+          if (res.status === 404 || res.status === 400) {
             setFetchError("Job not found.");
+            pollingRef.current = false;
+            return;
+          }
+          // 5xx: surface an error with retry unless we already show a job
+          // (then keep polling quietly).
+          if (!jobLoadedRef.current) {
+            setFetchError("We couldn't load this order right now.");
             pollingRef.current = false;
             return;
           }
@@ -221,6 +239,7 @@ export default function JobDetailPage({
         const data = await res.json();
         const fetched: Job = data.job;
         setJob(fetched);
+        jobLoadedRef.current = true;
         setFetchError(null);
 
         if (TERMINAL.includes(fetched.status)) {
@@ -250,7 +269,7 @@ export default function JobDetailPage({
       if (timerRef.current) clearTimeout(timerRef.current);
       if (slowTimerRef.current) clearTimeout(slowTimerRef.current);
     };
-  }, [jobId]);
+  }, [jobId, retryKey]);
 
 
 
@@ -272,10 +291,11 @@ export default function JobDetailPage({
         <main className="px-4 pt-10">
           <EmptyState
             icon={<AlertCircle className="w-6 h-6" />}
-            title="Order not found"
+            title={fetchError.startsWith("We couldn't") ? "Something went wrong" : "Order not found"}
             subtitle={fetchError}
-            actionText="Back to History"
-            actionHref="/app/history"
+            {...(fetchError.startsWith("We couldn't")
+              ? { actionText: "Try again", onAction: () => { setFetchError(null); setRetryKey((k) => k + 1); } }
+              : { actionText: "Back to History", actionHref: "/app/history" })}
           />
         </main>
       </div>

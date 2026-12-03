@@ -148,10 +148,12 @@ export async function GET(req: NextRequest) {
   const supabase = getSupabase();
 
   const { data: shop, error: shopError } = await supabase
-    .from("shops").select("id").eq("owner_id", user.id).maybeSingle();
+    .from("shops").select("id, virtual_mode").eq("owner_id", user.id).maybeSingle();
   if (shopError) return Response.json({ error: "Could not load shop analytics" }, { status: 503 });
   if (!shop) return Response.json({ error: "No shop assigned" }, { status: 404 });
 
+  // Test-mode jobs only count while the shop is still in virtual mode; real mode must match /vendor/payouts.
+  const isVirtualValues = shop.virtual_mode ? [false, true] : [false];
   const now = new Date();
 
   // Compute period window before firing queries
@@ -167,6 +169,7 @@ export async function GET(req: NextRequest) {
           .from("print_jobs")
           .select("id, created_at, status, price_paise, pages, copies, color, paper, file_path, payment_method, failure_reason")
           .eq("shop_id", shop.id)
+          .in("is_virtual", isVirtualValues)
           .in("status", VENDOR_VISIBLE_STATUSES)
           .gte("created_at", win!.since)
           .lte("created_at", now.toISOString())
@@ -177,12 +180,14 @@ export async function GET(req: NextRequest) {
       .from("print_jobs")
       .select("price_paise, pages, copies, color, status, payment_method")
       .eq("shop_id", shop.id)
+      .in("is_virtual", isVirtualValues)
       .in("status", VENDOR_VISIBLE_STATUSES),
 
     supabase
       .from("print_jobs")
       .select("id, created_at, status, price_paise, pages, copies, color, paper, file_path, payment_method, failure_reason")
       .eq("shop_id", shop.id)
+      .in("is_virtual", isVirtualValues)
       .in("status", VENDOR_VISIBLE_STATUSES)
       .order("created_at", { ascending: false })
       .limit(20),

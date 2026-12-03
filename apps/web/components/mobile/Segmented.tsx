@@ -45,7 +45,9 @@ export function Segmented<T extends string>({ options, value, onChange, ariaLabe
             type="button"
             role="radio"
             aria-checked={active}
+            aria-disabled={opt.disabled || opt.unavailable || undefined}
             disabled={opt.disabled}
+            tabIndex={opt.unavailable ? -1 : undefined}
             title={opt.title}
             onClick={() => !opt.unavailable && onChange(opt.value)}
             style={{ touchAction: "manipulation" }}

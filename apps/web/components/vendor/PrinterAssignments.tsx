@@ -16,12 +16,16 @@ export function PrinterAssignments({ printers, bw, color, discoveredAt, onSaved 
   const [same, setSame] = useState(!color || color === bw);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
+    const init = setTimeout(() => setNow(Date.now()), 0);
     const timer = setInterval(() => setNow(Date.now()), 5000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(init);
+      clearInterval(timer);
+    };
   }, []);
-  const stale = !discoveredAt || now - Date.parse(discoveredAt) > 90_000;
+  const stale = !discoveredAt || (now !== null && now - Date.parse(discoveredAt) > 90_000);
   const names = new Set(printers.map(p => p.name));
   function choices(selected: string) {
     return <><option value="">Select a printer</option>

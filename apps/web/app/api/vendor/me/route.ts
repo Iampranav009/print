@@ -9,6 +9,7 @@ import { NextRequest } from "next/server";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { getSupabase } from "@/lib/supabase";
 import { getVendorMeData } from "@/lib/vendor-server";
+import { safeParseJson } from "@/lib/upload-security";
 
 interface VendorProfileBody {
   full_name?: string;
@@ -16,7 +17,7 @@ interface VendorProfileBody {
   address?: string;
 }
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const authed = await createServerSupabase();
   const { data: { user } } = await authed.auth.getUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -35,8 +36,13 @@ export async function PUT(req: NextRequest) {
   const { data: { user } } = await authed.auth.getUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = (await req.json()) as VendorProfileBody;
-  if (!body.full_name?.trim() || !body.phone?.trim()) {
+  const parsed = await safeParseJson<VendorProfileBody>(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
+  if (
+    typeof body.full_name !== "string" || !body.full_name.trim() || body.full_name.trim().length > 120 ||
+    typeof body.phone !== "string" || !body.phone.trim() || body.phone.trim().length > 32
+  ) {
     return Response.json({ error: "full_name and phone are required" }, { status: 400 });
   }
 
@@ -56,6 +62,9 @@ export async function PUT(req: NextRequest) {
     .select()
     .single();
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[vendor/me] PUT failed:", error);
+    return Response.json({ error: "Failed to save vendor profile" }, { status: 500 });
+  }
   return Response.json({ profile: data });
 }

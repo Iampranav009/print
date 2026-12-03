@@ -4,6 +4,7 @@ import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
+import { clearClientSessionCaches } from "@/lib/pending-share";
 import {
   AlertCircle,
   Camera,
@@ -79,6 +80,7 @@ export function ProfileClient({ user, stats }: ProfileProps) {
       setSigningOut(true);
       const supabase = createClient();
       await supabase.auth.signOut();
+      await clearClientSessionCaches();
       router.push("/login");
     } catch {
       setSigningOut(false);

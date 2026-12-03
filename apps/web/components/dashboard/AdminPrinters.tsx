@@ -2,42 +2,10 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { Loader2, Printer, MapPin, Wifi, WifiOff, ExternalLink } from "lucide-react";
+import "leaflet/dist/leaflet.css";
 
-// Lightweight Leaflet type surface — we only touch what we use, and the
-// library loads at runtime from CDN so its full types are not compiled in.
 type LatLng = [number, number];
-interface LeafletMarker {
-  addTo: (map: LeafletMap) => LeafletMarker;
-  bindPopup: (html: string) => LeafletMarker;
-}
-interface LeafletTileLayer {
-  addTo: (map: LeafletMap) => LeafletTileLayer;
-}
-interface LeafletMap {
-  setView: (center: LatLng, zoom: number) => LeafletMap;
-  remove: () => void;
-  fitBounds: (bounds: LatLng[], opts?: { padding?: [number, number]; maxZoom?: number }) => void;
-}
-interface LeafletIcon {
-  iconUrl: string;
-  iconSize?: [number, number];
-  iconAnchor?: [number, number];
-  popupAnchor?: [number, number];
-  className?: string;
-  html?: string;
-}
-interface LeafletNs {
-  map: (el: HTMLElement, opts?: Record<string, unknown>) => LeafletMap;
-  tileLayer: (url: string, opts?: Record<string, unknown>) => LeafletTileLayer;
-  marker: (latlng: LatLng, opts?: { icon?: unknown }) => LeafletMarker;
-  divIcon: (opts: LeafletIcon) => unknown;
-}
-
-declare global {
-  interface Window {
-    L?: LeafletNs;
-  }
-}
+type LeafletModule = typeof import("leaflet");
 
 interface PrinterRow {
   id: string;
@@ -58,53 +26,16 @@ interface PrinterRow {
   lifetime_revenue_paise: number;
 }
 
-const LEAFLET_CSS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-const LEAFLET_JS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-
 function formatPaise(p: number): string {
   return `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function loadLeaflet(): Promise<LeafletNs> {
-  return new Promise((resolve, reject) => {
-    if (typeof window === "undefined") {
-      reject(new Error("Not in browser"));
-      return;
-    }
-    if (window.L) {
-      resolve(window.L);
-      return;
-    }
-    // Inject CSS once
-    if (!document.querySelector(`link[href="${LEAFLET_CSS}"]`)) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = LEAFLET_CSS;
-      document.head.appendChild(link);
-    }
-    // Inject script once
-    const existing = document.querySelector(`script[src="${LEAFLET_JS}"]`) as HTMLScriptElement | null;
-    if (existing) {
-      existing.addEventListener("load", () => {
-        if (window.L) resolve(window.L);
-        else reject(new Error("Leaflet failed to load"));
-      });
-      existing.addEventListener("error", () => reject(new Error("Leaflet script errored")));
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = LEAFLET_JS;
-    script.async = true;
-    script.onload = () => {
-      if (window.L) resolve(window.L);
-      else reject(new Error("Leaflet failed to load"));
-    };
-    script.onerror = () => reject(new Error("Leaflet script errored"));
-    document.head.appendChild(script);
-  });
+async function loadLeaflet(): Promise<LeafletModule> {
+  const mod = await import("leaflet");
+  return (mod.default ?? mod) as LeafletModule;
 }
 
-function pinIcon(L: LeafletNs, online: boolean, virtualMode: boolean) {
+function pinIcon(L: LeafletModule, online: boolean, virtualMode: boolean) {
   const color = virtualMode ? "#6366f1" : online ? "#10b981" : "#a1a1aa";
   const html = `
     <div style="
@@ -122,7 +53,6 @@ function pinIcon(L: LeafletNs, online: boolean, virtualMode: boolean) {
       </svg>
     </div>`;
   return L.divIcon({
-    iconUrl: "",
     iconSize: [30, 30],
     iconAnchor: [15, 30],
     popupAnchor: [0, -28],
@@ -137,7 +67,7 @@ export function AdminPrinters() {
   const [mapError, setMapError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
-  const mapInstanceRef = useRef<LeafletMap | null>(null);
+  const mapInstanceRef = useRef<import("leaflet").Map | null>(null);
 
   const load = useCallback(async () => {
     try {

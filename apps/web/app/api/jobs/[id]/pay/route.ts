@@ -1,26 +1,24 @@
 import { getSupabase } from "@/lib/supabase";
-import { createClient as createServerSupabase } from "@/lib/supabase/server";
+import { authorizeJobAccess } from "@/lib/jobs";
 import { createOrder, isCashfreeProduction } from "@/lib/cashfree";
 import { NextRequest } from "next/server";
+
+const PAYABLE_STATUSES = ["priced", "awaiting_payment", "payment_failed"];
 
 export async function POST(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const supabase = getSupabase();
-
-  const { data: job, error: jobErr } = await supabase
-    .from("print_jobs")
-    .select("id, price_paise, status, payment_method")
-    .eq("id", id)
-    .single();
-
-  if (jobErr || !job) {
-    return Response.json({ error: "Job not found" }, { status: 404 });
+  const access = await authorizeJobAccess(id);
+  if (!access.ok) {
+    return Response.json({ error: access.error }, { status: access.status });
   }
 
-  if (job.status !== "priced") {
+  const { job, user } = access;
+  const supabase = getSupabase();
+
+  if (!PAYABLE_STATUSES.includes(job.status)) {
     return Response.json(
       { error: `Cannot pay for job in status: ${job.status}` },
       { status: 400 }
@@ -29,34 +27,58 @@ export async function POST(
   if (job.payment_method === "cash") {
     return Response.json({ error: "Cash jobs are confirmed by the shop counter." }, { status: 400 });
   }
+  if (job.shop_virtual_mode && isCashfreeProduction()) {
+    return Response.json(
+      { error: "Real-money online payments are disabled while test mode is active." },
+      { status: 403 }
+    );
+  }
 
-  const authed = await createServerSupabase();
-  const { data: { user } } = await authed.auth.getUser();
   const order = await createOrder(id, job.price_paise, {
-    phone: user?.phone ?? (user?.user_metadata?.contact_phone as string | undefined),
-    email: user?.email,
-    name: typeof user?.user_metadata?.full_name === "string"
+    phone: user.phone ?? (user.user_metadata?.contact_phone as string | undefined),
+    email: user.email,
+    name: typeof user.user_metadata?.full_name === "string"
       ? user.user_metadata.full_name
-      : typeof user?.user_metadata?.name === "string"
+      : typeof user.user_metadata?.name === "string"
         ? user.user_metadata.name
         : undefined,
   });
 
-  await supabase
+  const { data: updatedJob, error: jobUpdateErr } = await supabase
     .from("print_jobs")
     .update({
       razorpay_order_id: order.orderId,
       status: "awaiting_payment",
       updated_at: new Date().toISOString(),
     })
-    .eq("id", id);
+    .eq("id", id)
+    .in("status", PAYABLE_STATUSES)
+    .select("id")
+    .maybeSingle();
 
-  await supabase.from("payments").insert({
-    print_job_id: id,
-    razorpay_order_id: order.orderId,
-    amount_paise: job.price_paise,
-    status: "pending",
-  });
+  if (jobUpdateErr || !updatedJob) {
+    console.error("[jobs/pay] print_jobs update failed", jobUpdateErr);
+    return Response.json({ error: "Could not update job payment order" }, { status: 409 });
+  }
+
+  const { error: paymentUpsertErr } = await supabase
+    .from("payments")
+    .upsert(
+      {
+        print_job_id: id,
+        razorpay_order_id: order.orderId,
+        razorpay_payment_id: null,
+        amount_paise: job.price_paise,
+        status: "pending",
+        payment_method: "online",
+      },
+      { onConflict: "print_job_id" }
+    );
+
+  if (paymentUpsertErr) {
+    console.error("[jobs/pay] payments upsert failed", paymentUpsertErr);
+    return Response.json({ error: "Could not record payment order" }, { status: 500 });
+  }
 
   return Response.json({
     orderId: order.orderId,

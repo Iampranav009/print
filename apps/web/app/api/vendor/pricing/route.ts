@@ -8,6 +8,7 @@
 import { NextRequest } from "next/server";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { getSupabase } from "@/lib/supabase";
+import { safeParseJson } from "@/lib/upload-security";
 
 async function getShop() {
   const authed = await createServerSupabase();
@@ -22,7 +23,7 @@ async function getShop() {
   return { user, shopId: shop?.id ?? null };
 }
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const { user, shopId } = await getShop();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (!shopId) return Response.json({ error: "No shop assigned" }, { status: 404 });
@@ -33,9 +34,13 @@ export async function GET(_req: NextRequest) {
     .select("*")
     .eq("shop_id", shopId)
     .maybeSingle();
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) return Response.json({ error: "Failed to load pricing" }, { status: 500 });
   return Response.json({ pricing: data });
 }
+
+// Limits (paise): per-page rates 50..100000, minimum charge 100..100000 (Cashfree rejects orders under Rs 1).
+const MIN_PAGE_RATE_PAISE = 50;
+const MIN_CHARGE_PAISE = 100;
 
 interface PricingBody {
   bw_page_paise?: number;
@@ -50,18 +55,20 @@ export async function PUT(req: NextRequest) {
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (!shopId) return Response.json({ error: "No shop assigned" }, { status: 404 });
 
-  const body = (await req.json()) as PricingBody;
+  const parsed = await safeParseJson<PricingBody>(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
   const patch: Record<string, unknown> = {};
 
   if (body.bw_page_paise !== undefined) {
-    if (!Number.isFinite(body.bw_page_paise) || body.bw_page_paise < 0) {
-      return Response.json({ error: "bw_page_paise must be >= 0" }, { status: 400 });
+    if (!Number.isFinite(body.bw_page_paise) || body.bw_page_paise < MIN_PAGE_RATE_PAISE || body.bw_page_paise > 100000) {
+      return Response.json({ error: `bw_page_paise must be between ${MIN_PAGE_RATE_PAISE} and 100000` }, { status: 400 });
     }
     patch.bw_page_paise = Math.floor(body.bw_page_paise);
   }
   if (body.color_page_paise !== undefined) {
-    if (!Number.isFinite(body.color_page_paise) || body.color_page_paise < 0) {
-      return Response.json({ error: "color_page_paise must be >= 0" }, { status: 400 });
+    if (!Number.isFinite(body.color_page_paise) || body.color_page_paise < MIN_PAGE_RATE_PAISE || body.color_page_paise > 100000) {
+      return Response.json({ error: `color_page_paise must be between ${MIN_PAGE_RATE_PAISE} and 100000` }, { status: 400 });
     }
     patch.color_page_paise = Math.floor(body.color_page_paise);
   }
@@ -78,8 +85,8 @@ export async function PUT(req: NextRequest) {
     patch.a3_multiplier = body.a3_multiplier;
   }
   if (body.min_charge_paise !== undefined) {
-    if (!Number.isFinite(body.min_charge_paise) || body.min_charge_paise < 0) {
-      return Response.json({ error: "min_charge_paise must be >= 0" }, { status: 400 });
+    if (!Number.isFinite(body.min_charge_paise) || body.min_charge_paise < MIN_CHARGE_PAISE || body.min_charge_paise > 100000) {
+      return Response.json({ error: `min_charge_paise must be between ${MIN_CHARGE_PAISE} and 100000` }, { status: 400 });
     }
     patch.min_charge_paise = Math.floor(body.min_charge_paise);
   }
@@ -96,6 +103,6 @@ export async function PUT(req: NextRequest) {
     .select()
     .maybeSingle();
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) return Response.json({ error: "Failed to save pricing" }, { status: 500 });
   return Response.json({ pricing: data });
 }

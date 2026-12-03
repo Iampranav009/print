@@ -27,9 +27,9 @@ begin
   insert into printers (shop_id, os_printer_name)
   values (_shop_id, 'HP_LaserJet');
 
-  -- Agent (print the token so it can be copied)
-  insert into agents (shop_id, agent_token, platform)
-  values (_shop_id, _token, 'linux');
+  -- Agent (store SHA-256 hash; print raw token once so it can be copied)
+  insert into agents (shop_id, agent_token_hash, platform)
+  values (_shop_id, encode(digest(_token, 'sha256'), 'hex'), 'linux');
 
   raise notice '============================================';
   raise notice 'PILOT SHOP ID  : %', _shop_id;

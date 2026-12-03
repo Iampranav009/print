@@ -2,7 +2,17 @@
 from __future__ import annotations
 
 import logging
+import re
+import shlex
 import time
+from typing import Callable
+from printing.validation import (
+    clamp_copies,
+    validate_file_path,
+    validate_page_range,
+    validate_paper_size,
+    validate_printer_name,
+)
 
 log = logging.getLogger("printbuddy-agent")
 
@@ -21,10 +31,11 @@ def build_cups_options(job: dict, caps: dict | None = None) -> dict[str, str]:
     options: dict[str, str] = {}
     dropped: list[str] = []
 
-    options["copies"] = str(job.get("copies", 1))
+    options["copies"] = str(clamp_copies(job.get("copies", 1)))
 
-    if job.get("pageRange") or job.get("page_range"):
-        options["page-ranges"] = job.get("pageRange") or job.get("page_range")
+    page_range = validate_page_range(job.get("pageRange") or job.get("page_range"))
+    if page_range:
+        options["page-ranges"] = page_range
 
     # Color: dual flags — ColorModel for driver-based, print-color-mode for IPP-everywhere
     if job.get("color", False):
@@ -47,7 +58,7 @@ def build_cups_options(job: dict, caps: dict | None = None) -> dict[str, str]:
     options["sides"] = sides_value
 
     # Paper
-    paper = job.get("paper", "A4")
+    paper = validate_paper_size(job.get("paper", "A4"))
     if caps and paper not in caps.get("media", [paper]):
         dropped.append(f"paper={paper} (not supported)")
     else:
@@ -117,15 +128,143 @@ def build_cups_options(job: dict, caps: dict | None = None) -> dict[str, str]:
     return options
 
 
-def format_cups_command(printer_name: str, file_path: str, options: dict[str, str]) -> str:
-    copies = options.get("copies", "1")
-    parts = ["lp", f"-d {printer_name}", f"-n {copies}"]
+def build_lp_args(printer_name: str, file_path: str, options: dict[str, str]) -> list[str]:
+    """Build a safe argument list for lp (no shell interpolation)."""
+    validate_printer_name(printer_name)
+    validate_file_path(file_path)
+    copies = str(clamp_copies(options.get("copies", "1")))
+    args = ["lp", "-d", printer_name, "-n", copies]
     for k, v in options.items():
         if k == "copies":
             continue
-        parts.append(f"-o {k}={v}")
-    parts.append(file_path)
-    return " ".join(parts)
+        args.extend(["-o", f"{k}={v}"])
+    args.extend(["--", file_path])
+    return args
+
+
+def format_cups_command(printer_name: str, file_path: str, options: dict[str, str]) -> str:
+    return shlex.join(build_lp_args(printer_name, file_path, options))
+
+
+def _format_reasons(raw_reasons) -> str:
+    if not raw_reasons:
+        return ""
+    if isinstance(raw_reasons, (list, tuple)):
+        items = [str(r) for r in raw_reasons if r and str(r) != "none"]
+    else:
+        items = [str(raw_reasons)] if str(raw_reasons) != "none" else []
+    return ", ".join(items)
+
+
+def _is_not_found_error(exc: Exception) -> bool:
+    args = getattr(exc, "args", ())
+    if args and args[0] == 1030:  # IPP_NOT_FOUND (0x0406)
+        return True
+    msg = str(exc).lower()
+    return "not-found" in msg or "not found" in msg or "does not exist" in msg
+
+
+def _resolve_missing_cups_job(conn, printer_name: str, cups_job_id: int, exc: Exception) -> tuple[str, str | None]:
+    """Determine whether a missing job completed/purged, is still active, or failed.
+
+    Returns ("completed" | "active" | "failed", reason).
+    """
+    try:
+        completed = conn.getJobs(which_jobs="completed")
+        if isinstance(completed, dict) and cups_job_id in completed:
+            return "completed", None
+    except Exception:
+        pass
+
+    try:
+        active = conn.getJobs(which_jobs="not-completed")
+        if isinstance(active, dict) and cups_job_id in active:
+            return "active", None
+    except Exception:
+        pass
+
+    try:
+        p_attrs = conn.getPrinterAttributes(printer_name)
+        p_state = p_attrs.get("printer-state", 0)
+        p_reasons = _format_reasons(p_attrs.get("printer-state-reasons"))
+        if p_state == 5 or any(
+            err in p_reasons.lower()
+            for err in ("error", "jam", "empty", "offline", "stopped", "door-open", "paused")
+        ):
+            detail = p_reasons or f"printer-state={p_state}"
+            return "failed", f"CUPS job {cups_job_id} lost ({detail})"
+        if p_state in (3, 4):
+            log.warning(
+                "CUPS job %d no longer in queue while printer %s is healthy (state=%s); assuming PreserveJobHistory purged completed job",
+                cups_job_id, printer_name, p_state,
+            )
+            return "completed", None
+    except Exception:
+        pass
+
+    return "failed", f"CUPS job {cups_job_id} not found: {exc}"
+
+
+_LP_JOB_ID_RE = re.compile(r"request id is\s+\S+-(\d+)\b")
+
+
+def parse_lp_job_id(stdout: str) -> str | None:
+    """Extract numeric CUPS job id from `lp` stdout (e.g. 'request id is Printer-42')."""
+    match = _LP_JOB_ID_RE.search(stdout or "")
+    return match.group(1) if match else None
+
+
+def query_cups_job_status(
+    spooler_job_id: str | int,
+    printer_name: str | None = None,
+    *,
+    max_polls: int = 10,
+    poll_interval: float = 0.5,
+) -> tuple[str, str | None]:
+    """Query CUPS for a previously submitted job ID and map to ('printed' | 'failed', reason)."""
+    try:
+        cups_job_id = int(str(spooler_job_id).strip())
+    except (TypeError, ValueError):
+        return "failed", f"Invalid CUPS job ID: {spooler_job_id!r}"
+
+    try:
+        import cups  # type: ignore
+
+        conn = cups.Connection()
+        last_reasons = ""
+        for attempt in range(max_polls + 1):
+            try:
+                attrs = conn.getJobAttributes(cups_job_id)
+            except Exception as exc:
+                if _is_not_found_error(exc):
+                    outcome, reason = _resolve_missing_cups_job(conn, printer_name or "", cups_job_id, exc)
+                    if outcome == "completed":
+                        return "printed", None
+                    if outcome == "active":
+                        if attempt < max_polls:
+                            time.sleep(poll_interval)
+                            continue
+                        return "failed", f"CUPS job {cups_job_id} still active after agent restart"
+                    return "failed", reason or f"CUPS job {cups_job_id} lost"
+                return "failed", f"CUPS query failed for job {cups_job_id}: {exc}"
+
+            state = attrs.get("job-state", 0)
+            last_reasons = _format_reasons(attrs.get("job-state-reasons"))
+            if state >= 9:
+                return "printed", None
+            if state == 6:
+                detail = f"CUPS job stopped ({last_reasons})" if last_reasons else "CUPS job stopped"
+                return "failed", detail
+            if state in (7, 8):
+                detail = f"CUPS job canceled or aborted ({last_reasons})" if last_reasons else "CUPS job canceled or aborted"
+                return "failed", detail
+            if attempt < max_polls:
+                time.sleep(poll_interval)
+
+        detail = f"CUPS job {cups_job_id} timed out after restart ({last_reasons})" if last_reasons else f"CUPS job {cups_job_id} timed out after restart"
+        return "failed", detail
+    except Exception as exc:
+        return "failed", f"Could not query CUPS job {cups_job_id}: {exc}"
 
 
 def print_cups(
@@ -133,10 +272,16 @@ def print_cups(
     file_path: str,
     job: dict,
     caps: dict | None = None,
+    *,
+    max_polls: int = 120,
+    poll_interval: float = 1.0,
+    on_spooled: Callable[[str | None], None] | None = None,
 ) -> tuple[bool, str | None]:
     try:
         import cups  # type: ignore
 
+        validate_printer_name(printer_name)
+        validate_file_path(file_path)
         conn = cups.Connection()
         options = build_cups_options(job, caps)
         cmd = format_cups_command(printer_name, file_path, options)
@@ -144,17 +289,38 @@ def print_cups(
 
         cups_job_id = conn.printFile(printer_name, file_path, "HIMMER Job", options)
         log.info("[%s] CUPS job submitted: %d", str(job.get("id", "?"))[:8], cups_job_id)
+        if on_spooled is not None:
+            on_spooled(str(cups_job_id))
 
-        for _ in range(120):
-            attrs = conn.getJobAttributes(cups_job_id)
+        last_reasons = ""
+        for _ in range(max_polls):
+            try:
+                attrs = conn.getJobAttributes(cups_job_id)
+            except Exception as exc:
+                if _is_not_found_error(exc):
+                    outcome, reason = _resolve_missing_cups_job(conn, printer_name, cups_job_id, exc)
+                    if outcome == "completed":
+                        return True, None
+                    if outcome == "active":
+                        time.sleep(poll_interval)
+                        continue
+                    return False, reason
+                raise
+
             state = attrs.get("job-state", 0)
+            last_reasons = _format_reasons(attrs.get("job-state-reasons"))
             if state >= 9:
                 return True, None
+            if state == 6:
+                detail = f"CUPS job stopped ({last_reasons})" if last_reasons else "CUPS job stopped"
+                return False, detail
             if state in (7, 8):
-                return False, "CUPS job canceled or aborted"
-            time.sleep(1)
+                detail = f"CUPS job canceled or aborted ({last_reasons})" if last_reasons else "CUPS job canceled or aborted"
+                return False, detail
+            time.sleep(poll_interval)
 
-        return True, None
+        detail = f"CUPS job timed out ({last_reasons})" if last_reasons else "CUPS job timed out"
+        return False, detail
     except Exception as e:
         log.error("[%s] CUPS print failed: %s", str(job.get("id", "?"))[:8], e)
         return False, str(e)

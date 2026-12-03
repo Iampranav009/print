@@ -1,4 +1,5 @@
 import { getSupabase } from "@/lib/supabase";
+import { authorizeJobAccess } from "@/lib/jobs";
 import { NextRequest } from "next/server";
 import { fetchRefund } from "@/lib/cashfree";
 import { scheduleCleanup } from "@/lib/retention";
@@ -8,18 +9,27 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  const access = await authorizeJobAccess(id);
+  if (!access.ok) {
+    return Response.json({ error: access.error }, { status: access.status });
+  }
+
   const supabase = getSupabase();
   scheduleCleanup();
 
-  const { data: job, error } = await supabase
-    .from("print_jobs")
-    .select("id, shop_id, status, price_paise, pages, copies, color, paper, duplex, orientation, release_code, razorpay_order_id, payment_method, created_at, updated_at")
-    .eq("id", id)
-    .single();
-
-  if (error || !job) {
-    return Response.json({ error: "Job not found" }, { status: 404 });
-  }
+  const {
+    shop_owner_id: _shopOwnerId,
+    shop_virtual_mode: _virtualMode,
+    shop_status: _shopStatus,
+    shop_online_payments_enabled: _onlineEnabled,
+    user_id: _userId,
+    ...job
+  } = access.job;
+  void _shopOwnerId;
+  void _virtualMode;
+  void _shopStatus;
+  void _onlineEnabled;
+  void _userId;
 
   const [{ data: ahead }, { data: payment }] = await Promise.all([
     supabase.from("print_jobs")

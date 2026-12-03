@@ -143,7 +143,12 @@ def _discover_via_cups(printer_name: str) -> tuple[dict | None, str | None]:
 
     # Color
     color_modes = _coerce_list(attrs.get("print-color-mode-supported"))
-    color = any(m in color_modes for m in ("color", "auto")) if color_modes else bool(attrs.get("color-supported", True))
+    if color_modes:
+        color: bool | None = any(m in color_modes for m in ("color", "auto"))
+    elif "color-supported" in attrs:
+        color = bool(attrs["color-supported"])
+    else:
+        color = None
 
     # Sides
     sides = _coerce_list(attrs.get("sides-supported"))
@@ -249,7 +254,7 @@ def _discover_via_lpoptions(printer_name: str, caps: dict) -> dict:
                 }
                 caps["sides"] = [side_map[v] for v in values if v in side_map]
 
-            elif key in ("ColorModel", "print-color-mode") and "color" not in caps:
+            elif key in ("ColorModel", "print-color-mode") and caps.get("color") is None:
                 caps["color"] = any(v in ("CMYK", "RGB", "Color", "color") for v in values)
 
             elif key in ("Resolution", "print-quality") and not caps.get("quality"):
@@ -282,7 +287,8 @@ def _discover_via_lpoptions(printer_name: str, caps: dict) -> dict:
 def _discover_windows_stub(printer_name: str) -> tuple[dict, str | None]:
     log.info("Windows: IPP discovery not available — keeping default capabilities for %s", printer_name)
     caps = dict(FULL_DEFAULT)
-    caps.update(quality=["normal"], media_types=["plain"], finishings=[])
+    # SumatraPDF always collates and has no quality control, so advertise only what it can do.
+    caps.update(quality=["normal"], media_types=["plain"], finishings=[], collate=False)
     return caps, None
 
 
@@ -301,8 +307,12 @@ def discover_capabilities(printer_name: str, platform: str = "linux") -> tuple[d
 
     if caps is None:
         log.info("CUPS discovery failed — trying lpoptions fallback")
-        caps = dict(FULL_DEFAULT)
-        caps = _discover_via_lpoptions(printer_name, caps)
+        caps = _discover_via_lpoptions(printer_name, {})
+        if caps:
+            if not caps.get("number_up"):
+                caps["number_up"] = [1]
+            if (caps.get("media") or caps.get("color") is not None) and not caps.get("sides"):
+                caps["sides"] = ["one-sided"]
     else:
         # Supplement any empty fields via lpoptions
         caps = _discover_via_lpoptions(printer_name, caps)

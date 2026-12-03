@@ -20,7 +20,6 @@ export interface KioskJob {
   display_name?: string;
   status: JobStatus;
   price_paise?: number;
-  release_code: string | null;
   file_name?: string;
   created_at: string;
   updated_at?: string;
@@ -31,8 +30,8 @@ export interface KioskJob {
 // Broadcast from the mobile customer's session while they're uploading or
 // paying — before the DB has any status yet.
 export type KioskLiveActivity =
-  | { kind: "uploading"; fileName: string; fileCount: number; percent: number }
-  | { kind: "checkout"; fileName: string; amountPaise: number };
+  | { kind: "uploading"; fileCount: number; percent: number }
+  | { kind: "checkout" };
 
 interface KioskStatusProps {
   activeJob: KioskJob | null;
@@ -172,7 +171,7 @@ export function KioskStatus({
             </div>
             <div className="flex items-baseline justify-between mt-3">
               <span className="text-sm text-zinc-500 truncate mr-4">
-                {liveActivity.fileName}
+                Customer is uploading a document
               </span>
               <span className="text-sm font-semibold text-zinc-900 tabular-nums">
                 {liveActivity.percent}%
@@ -194,14 +193,6 @@ export function KioskStatus({
           sub="Customer is completing payment on their phone."
           centered={centered}
         >
-          <div className="mt-6 flex items-baseline gap-3">
-            <span className="text-5xl font-bold tabular-nums text-zinc-900">
-              {formatPaise(liveActivity.amountPaise)}
-            </span>
-          </div>
-          <p className="text-sm text-zinc-500 truncate mt-3 max-w-lg">
-            {liveActivity.fileName}
-          </p>
         </HeroFrame>
       </div>
     );

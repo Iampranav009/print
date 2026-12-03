@@ -4,6 +4,7 @@
 
 import { getSupabase } from "@/lib/supabase";
 import { resolveAgentToken } from "@/lib/agent-auth";
+import { isValidUuid, safeParseJson } from "@/lib/upload-security";
 import { NextRequest } from "next/server";
 
 export async function POST(req: NextRequest) {
@@ -12,8 +13,12 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = (await req.json().catch(() => ({}))) as { ids?: string[] };
-  const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === "string") : [];
+  const parsed = await safeParseJson<{ ids?: unknown }>(req);
+  if (!parsed.ok) return parsed.response;
+
+  const ids = Array.isArray(parsed.data.ids)
+    ? parsed.data.ids.filter((id): id is string => typeof id === "string" && isValidUuid(id)).slice(0, 100)
+    : [];
 
   if (ids.length === 0) {
     return Response.json({ ok: true, acked: 0 });

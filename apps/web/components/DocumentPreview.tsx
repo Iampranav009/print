@@ -22,7 +22,7 @@ async function loadPdfjs() {
   const pdfjs = await import("pdfjs-dist");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const lib = pdfjs as any;
-  lib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${lib.version}/build/pdf.worker.min.mjs`;
+  lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
   return pdfjs;
 }
 
@@ -52,7 +52,9 @@ export function DocumentPreview({ pdf, options, label, className = "" }: Documen
       try {
         const bytes = await preparePrintPdf(new Uint8Array(await pdf.arrayBuffer()), optionsRef.current);
         const pdfjs = await loadPdfjs();
-        loaded = (await pdfjs.getDocument({ data: bytes }).promise) as unknown as PdfDoc;
+        // pdf.js 6 moved destroy() from the document to its loading task.
+        const task = pdfjs.getDocument({ data: bytes });
+        loaded = Object.assign((await task.promise) as unknown as PdfDoc, { destroy: () => void task.destroy() });
         if (cancelled) return loaded.destroy();
         setLayout({ key: layoutKey, file: pdf, doc: loaded });
       } catch (err) {

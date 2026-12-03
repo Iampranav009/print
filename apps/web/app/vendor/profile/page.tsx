@@ -4,19 +4,13 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut, Save, CheckCircle2, XCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { clearClientSessionCaches } from "@/lib/pending-share";
 
 type UserData = {
   id: string;
   email: string | null;
   name: string | null;
   avatar_url: string | null;
-};
-
-type ProfileData = {
-  user_id: string;
-  full_name: string;
-  phone: string;
-  address: string | null;
 };
 
 function Toast({ message, type, onDismiss }: { message: string; type: "success" | "error"; onDismiss: () => void }) {
@@ -41,10 +35,11 @@ function Toast({ message, type, onDismiss }: { message: string; type: "success" 
 export default function VendorProfilePage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [user, setUser] = useState<UserData | null>(null);
-  const [profile, setProfile] = useState<ProfileData | null>(null);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const [inlineError, setInlineError] = useState<string | null>(null);
 
@@ -57,23 +52,27 @@ export default function VendorProfilePage() {
     const load = async () => {
       try {
         const res = await fetch("/api/vendor/me");
-        if (res.ok) {
-          const data = await res.json();
-          setUser(data.user ?? null);
-          setProfile(data.profile ?? null);
-          setFullName(data.profile?.full_name ?? "");
-          setPhone(data.profile?.phone ?? "");
-          setAddress(data.profile?.address ?? "");
-        }
+        if (!res.ok) throw new Error("load failed");
+        const data = await res.json();
+        setUser(data.user ?? null);
+        setFullName(data.profile?.full_name ?? "");
+        setPhone(data.profile?.phone ?? "");
+        setAddress(data.profile?.address ?? "");
+      } catch {
+        setLoadError("Could not load your profile. Check your connection and try again.");
       } finally {
         setLoading(false);
       }
     };
     load();
-  }, []);
+  }, [reloadKey]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!fullName.trim() || !phone.trim()) {
+      setInlineError("Full name and phone are required.");
+      return;
+    }
     setSaving(true);
     setInlineError(null);
     try {
@@ -90,8 +89,7 @@ export default function VendorProfilePage() {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error ?? "Failed to save");
       }
-      const updated = await res.json();
-      if (updated.profile) setProfile(updated.profile);
+      await res.json();
       setToast({ message: "Profile saved.", type: "success" });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to save";
@@ -105,7 +103,8 @@ export default function VendorProfilePage() {
     setSigningOut(true);
     try {
       await createClient().auth.signOut();
-      router.push("/login");
+      await clearClientSessionCaches();
+      router.push("/vendor/login");
     } catch {
       setToast({ message: "Sign-out failed, try again.", type: "error" });
       setSigningOut(false);
@@ -114,6 +113,21 @@ export default function VendorProfilePage() {
 
   if (loading) {
     return <div className="max-w-lg bg-white rounded-2xl shadow-sm border border-zinc-100 h-80 animate-pulse" />;
+  }
+
+  if (loadError) {
+    return (
+      <div className="max-w-lg rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-700" role="alert">
+        <p>{loadError}</p>
+        <button
+          type="button"
+          onClick={() => { setLoadError(null); setLoading(true); setReloadKey((k) => k + 1); }}
+          className="mt-3 rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+        >
+          Retry
+        </button>
+      </div>
+    );
   }
 
   const initials = (user?.name ?? user?.email ?? "?")
@@ -175,6 +189,7 @@ export default function VendorProfilePage() {
                 type="text"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
+                required
                 placeholder="Ravi Kumar"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                 aria-label="Full name"
@@ -190,6 +205,8 @@ export default function VendorProfilePage() {
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
+                required
+                maxLength={32}
                 placeholder="+91 98765 43210"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                 aria-label="Phone"

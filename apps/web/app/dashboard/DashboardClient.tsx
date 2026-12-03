@@ -3,10 +3,15 @@
 import { useState, useEffect, useCallback } from "react";
 import type { JobStatus, PrinterCapabilities, CapabilitiesSource } from "@printbuddy/shared";
 
-const PILOT_SHOP_ID = "00000000-0000-0000-0000-000000000001";
 const IS_TEST_MODE =
   typeof window !== "undefined" &&
   process.env.NEXT_PUBLIC_CASHFREE_ENV === "sandbox";
+
+interface AdminShopOption {
+  id: string;
+  name: string;
+  virtual_mode?: boolean;
+}
 
 interface PricingData {
   bw_page_paise: number;
@@ -43,6 +48,8 @@ interface PrinterInfoState {
 }
 
 export function DashboardClient() {
+  const [shops, setShops] = useState<AdminShopOption[]>([]);
+  const [selectedShopId, setSelectedShopId] = useState<string>("");
   const [pricing, setPricing] = useState<PricingData | null>(null);
   const [jobs, setJobs] = useState<QueueJob[]>([]);
   const [agents, setAgents] = useState<AgentInfo[]>([]);
@@ -55,13 +62,36 @@ export function DashboardClient() {
   const [simLog, setSimLog] = useState<string[]>([]);
   const [simRunning, setSimRunning] = useState(false);
   const [lastOrderId, setLastOrderId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/shops")
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to load shops"))))
+      .then((data: { shops?: AdminShopOption[] }) => {
+        if (!active) return;
+        const list = data.shops ?? [];
+        setShops(list);
+        if (list.length > 0) {
+          const preferred = list.find((s) => s.virtual_mode) ?? list[0];
+          setSelectedShopId((cur) => cur || preferred.id);
+        }
+      })
+      .catch(() => {
+        if (active) setError("Failed to load shops");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const fetchAll = useCallback(async () => {
+    if (!selectedShopId) return;
     try {
       const [shopRes, queueRes, agentsRes] = await Promise.all([
-        fetch(`/api/shops/${PILOT_SHOP_ID}`),
-        fetch(`/api/dashboard/queue?shopId=${PILOT_SHOP_ID}`),
-        fetch(`/api/dashboard/agents?shopId=${PILOT_SHOP_ID}`),
+        fetch(`/api/shops/${encodeURIComponent(selectedShopId)}`),
+        fetch(`/api/dashboard/queue?shopId=${encodeURIComponent(selectedShopId)}`),
+        fetch(`/api/dashboard/agents?shopId=${encodeURIComponent(selectedShopId)}`),
       ]);
 
       if (shopRes.ok) {
@@ -75,6 +105,8 @@ export function DashboardClient() {
             make_and_model: p.make_and_model,
             capabilities_updated_at: p.capabilities_updated_at,
           });
+        } else {
+          setPrinterInfo(null);
         }
       }
       if (queueRes.ok) {
@@ -85,26 +117,30 @@ export function DashboardClient() {
         const data = await agentsRes.json();
         setAgents(data.agents || []);
       }
+      setNowMs(Date.now());
     } catch {
       setError("Failed to load dashboard data");
     }
-  }, []);
+  }, [selectedShopId]);
 
   useEffect(() => {
-    fetchAll();
-    const interval = setInterval(fetchAll, 3000);
-    return () => clearInterval(interval);
+    const initial = setTimeout(() => void fetchAll(), 0);
+    const interval = setInterval(() => void fetchAll(), 3000);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(interval);
+    };
   }, [fetchAll]);
 
   const savePricing = async () => {
-    if (!pricing) return;
+    if (!pricing || !selectedShopId) return;
     setSaving(true);
     setError(null);
     try {
       const res = await fetch("/api/dashboard/pricing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shopId: PILOT_SHOP_ID, ...pricing }),
+        body: JSON.stringify({ shopId: selectedShopId, ...pricing }),
       });
       if (!res.ok) throw new Error("Failed to save");
     } catch {
@@ -117,13 +153,13 @@ export function DashboardClient() {
   const paise = (v: number) => `₹${(v / 100).toFixed(2)}`;
 
   const saveCapabilities = async () => {
-    if (!capDraft) return;
+    if (!capDraft || !selectedShopId) return;
     setCapSaving(true);
     try {
       const res = await fetch("/api/dashboard/capabilities", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shopId: PILOT_SHOP_ID, action: "set_manual", capabilities: capDraft }),
+        body: JSON.stringify({ shopId: selectedShopId, action: "set_manual", capabilities: capDraft }),
       });
       if (!res.ok) throw new Error("Save failed");
       setCapEditing(false);
@@ -136,12 +172,13 @@ export function DashboardClient() {
   };
 
   const resetCapabilities = async () => {
+    if (!selectedShopId) return;
     setCapSaving(true);
     try {
       const res = await fetch("/api/dashboard/capabilities", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shopId: PILOT_SHOP_ID, action: "reset" }),
+        body: JSON.stringify({ shopId: selectedShopId, action: "reset" }),
       });
       if (!res.ok) throw new Error("Reset failed");
       setCapEditing(false);
@@ -173,7 +210,7 @@ export function DashboardClient() {
   };
 
   const runSimulation = async (fail?: string) => {
-    if (simRunning) return;
+    if (simRunning || !selectedShopId) return;
     setSimRunning(true);
     setSimLog([]);
     try {
@@ -183,7 +220,7 @@ export function DashboardClient() {
       const jobRes = await fetch("/api/dashboard/simulate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shopId: PILOT_SHOP_ID, action: "create_test_job" }),
+        body: JSON.stringify({ shopId: selectedShopId, action: "create_test_job" }),
       });
       const jobData = await jobRes.json();
       if (!jobRes.ok) throw new Error(jobData.error || "Failed to create test job");
@@ -200,7 +237,7 @@ export function DashboardClient() {
       const whRes = await fetch("/api/dashboard/simulate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shopId: PILOT_SHOP_ID, action: "simulate_dispatch", jobId }),
+        body: JSON.stringify({ shopId: selectedShopId, action: "simulate_dispatch", jobId }),
       });
       if (!whRes.ok) throw new Error("Dispatch simulation failed");
       simAppend("Job dispatched");
@@ -251,6 +288,26 @@ export function DashboardClient() {
 
   return (
     <div className="space-y-8">
+      {shops.length > 0 && (
+        <div className="flex items-center gap-3">
+          <label htmlFor="admin-overview-shop-select" className="text-sm font-medium text-zinc-600">
+            Active shop
+          </label>
+          <select
+            id="admin-overview-shop-select"
+            value={selectedShopId}
+            onChange={(e) => setSelectedShopId(e.target.value)}
+            className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-900"
+          >
+            {shops.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}{s.virtual_mode ? " (Virtual)" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {error && (
         <div className="bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 p-3 rounded-lg text-sm">
           {error}
@@ -268,7 +325,8 @@ export function DashboardClient() {
               const online =
                 a.status === "online" &&
                 a.last_heartbeat &&
-                Date.now() - new Date(a.last_heartbeat).getTime() < 60_000;
+                nowMs > 0 &&
+                nowMs - new Date(a.last_heartbeat).getTime() < 60_000;
               return (
                 <div
                   key={a.id}
@@ -376,8 +434,9 @@ export function DashboardClient() {
                   {/* Array fields */}
                   {(["sides", "media", "media_types", "quality", "scaling", "finishings"] as const).map((key) => (
                     <div key={key}>
-                      <label className="text-xs text-zinc-500 mb-1 block capitalize">{key.replace(/_/g, " ")}</label>
+                      <label htmlFor={`cap-field-${key}`} className="text-xs text-zinc-500 mb-1 block capitalize">{key.replace(/_/g, " ")}</label>
                       <input
+                        id={`cap-field-${key}`}
                         type="text"
                         value={(capDraft[key] as string[]).join(", ")}
                         onChange={(e) =>
@@ -392,8 +451,9 @@ export function DashboardClient() {
                   ))}
 
                   <div>
-                    <label className="text-xs text-zinc-500 mb-1 block">Number-up</label>
+                    <label htmlFor="cap-number-up" className="text-xs text-zinc-500 mb-1 block">Number-up</label>
                     <input
+                      id="cap-number-up"
                       type="text"
                       value={capDraft.number_up.join(", ")}
                       onChange={(e) =>
@@ -407,8 +467,9 @@ export function DashboardClient() {
                   </div>
 
                   <div>
-                    <label className="text-xs text-zinc-500 mb-1 block">Max copies</label>
+                    <label htmlFor="cap-max-copies" className="text-xs text-zinc-500 mb-1 block">Max copies</label>
                     <input
+                      id="cap-max-copies"
                       type="number"
                       value={capDraft.max_copies}
                       onChange={(e) => setCapDraft((d) => d ? { ...d, max_copies: parseInt(e.target.value, 10) || 1 } : d)}
@@ -449,10 +510,11 @@ export function DashboardClient() {
               { label: "Min charge", key: "min_charge_paise" as const },
             ].map(({ label, key }) => (
               <div key={key}>
-                <label className="text-sm text-zinc-500">{label}</label>
+                <label htmlFor={`pricing-${key}`} className="text-sm text-zinc-500">{label}</label>
                 <div className="flex items-center gap-1">
                   <span className="text-sm text-zinc-400">₹</span>
                   <input
+                    id={`pricing-${key}`}
                     type="number"
                     step="0.5"
                     value={(pricing[key] / 100).toFixed(2)}
@@ -469,8 +531,9 @@ export function DashboardClient() {
               </div>
             ))}
             <div>
-              <label className="text-sm text-zinc-500">A3 multiplier</label>
+              <label htmlFor="pricing-a3-multiplier" className="text-sm text-zinc-500">A3 multiplier</label>
               <input
+                id="pricing-a3-multiplier"
                 type="number"
                 step="0.1"
                 value={pricing.a3_multiplier}
@@ -483,8 +546,9 @@ export function DashboardClient() {
               />
             </div>
             <div>
-              <label className="text-sm text-zinc-500">Duplex factor</label>
+              <label htmlFor="pricing-duplex-factor" className="text-sm text-zinc-500">Duplex factor</label>
               <input
+                id="pricing-duplex-factor"
                 type="number"
                 step="0.1"
                 value={pricing.duplex_factor}
@@ -503,10 +567,11 @@ export function DashboardClient() {
               <div className="grid grid-cols-3 gap-3">
                 {Object.entries(pricing.media_type_surcharges).map(([type, paise]) => (
                   <div key={type}>
-                    <label className="text-xs text-zinc-400 capitalize">{type}</label>
+                    <label htmlFor={`pricing-media-${type}`} className="text-xs text-zinc-400 capitalize">{type}</label>
                     <div className="flex items-center gap-1">
                       <span className="text-sm text-zinc-400">₹</span>
                       <input
+                        id={`pricing-media-${type}`}
                         type="number"
                         step="0.5"
                         value={(paise / 100).toFixed(2)}

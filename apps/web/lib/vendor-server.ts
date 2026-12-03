@@ -166,9 +166,12 @@ export async function getVendorPrinterData(shopId: string) {
   const discoveryFresh =
     !!shop.discovered_at &&
     nowMs - Date.parse(shop.discovered_at) < HEARTBEAT_WINDOW_MS;
+  const hardwareIssue =
+    printer?.status === "paper_jam" || printer?.status === "out_of_paper";
   const online =
     isTestMode ||
-    (agentConnected &&
+    (!hardwareIssue &&
+      agentConnected &&
       discoveryFresh &&
       printerReady(printer, shop.discovered_printers ?? []) &&
       lastSeenMs > 0);
@@ -200,6 +203,7 @@ export async function getVendorPrinterData(shopId: string) {
     status: {
       mode: (printer?.mode ?? (shop.virtual_mode ? "test" : "real")) as "test" | "real",
       online,
+      printer_status: printer?.status ?? (online ? "online" : "offline"),
       agent_connected: agentConnected,
       configured: !!(printer?.bw_os_printer_name || printer?.os_printer_name),
       last_seen_at: printer?.last_seen_at ?? agents?.[0]?.last_heartbeat ?? null,

@@ -1,8 +1,8 @@
 // GET  /api/vendor/payouts — list payout requests for the signed-in vendor's shop
 // POST /api/vendor/payouts — create a new payout request for the shop
 //
-// A 2% platform fee is applied at request time (Cashfree share on collected
-// revenue). The vendor sees both the gross request amount and the net payout.
+// Platform fee is read once from shops.commission_rate (currently 0 by default)
+// and deducted at request time against gross online collections.
 
 import { NextRequest } from "next/server";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
@@ -17,14 +17,14 @@ async function getVendorShop() {
   const supabase = getSupabase();
   const { data: shop } = await supabase
     .from("shops")
-    .select("id, name")
+    .select("id, name, virtual_mode")
     .eq("owner_id", user.id)
     .maybeSingle();
   if (!shop) return { user, shop: null, error: "No shop" as const, status: 404 };
   return { user, shop, error: null, status: 200 };
 }
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const gate = await getVendorShop();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
@@ -50,6 +50,13 @@ interface CreateBody {
 export async function POST(req: NextRequest) {
   const gate = await getVendorShop();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
+
+  if (gate.shop!.virtual_mode) {
+    return Response.json(
+      { error: "Payouts are disabled while test mode is active" },
+      { status: 403 }
+    );
+  }
 
   let body: CreateBody;
   try {
@@ -122,6 +129,12 @@ export async function POST(req: NextRequest) {
       return Response.json(
         { error: "Add payout details before requesting a payout" },
         { status: 400 }
+      );
+    }
+    if (msg.includes("VIRTUAL_MODE_BLOCKED")) {
+      return Response.json(
+        { error: "Payouts are disabled while test mode is active" },
+        { status: 403 }
       );
     }
     if (msg.includes("BANK_NOT_VERIFIED")) {

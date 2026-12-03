@@ -3,6 +3,7 @@ import { vendorShopId } from "@/lib/vendor-shop";
 import { getSupabase } from "@/lib/supabase";
 import { broadcastToKiosk } from "@/lib/kiosk-broadcast";
 import { refundFailedJob } from "@/lib/refunds";
+import { isValidUuid, safeParseJson } from "@/lib/upload-security";
 
 const RETRYABLE = new Set(["dispatched", "awaiting_release", "released", "printing"]);
 const PRINTING_RETRY_AFTER_MS = 10 * 60 * 1000;
@@ -15,6 +16,9 @@ export async function POST(
   if (!shopId) return Response.json({ error: "Sign in as the shop owner." }, { status: 401 });
 
   const { id } = await params;
+  if (!isValidUuid(id)) {
+    return Response.json({ error: "Invalid print job ID" }, { status: 400 });
+  }
   const supabase = getSupabase();
   const { data: job, error: readError } = await supabase
     .from("print_jobs")
@@ -28,8 +32,12 @@ export async function POST(
     return Response.json({ error: "This job is no longer waiting to print." }, { status: 409 });
   }
 
-  const body = await req.json().catch(() => ({})) as { action?: "retry" | "fail" };
-  const action = body.action ?? "retry";
+  const parsed = await safeParseJson<{ action?: "retry" | "fail" }>(req);
+  if (!parsed.ok) return parsed.response;
+  const action = parsed.data.action ?? "retry";
+  if (action !== "retry" && action !== "fail") {
+    return Response.json({ error: "Invalid action" }, { status: 400 });
+  }
 
   if (job.status === "printing") {
     const ageMs = Date.now() - new Date(job.updated_at).getTime();

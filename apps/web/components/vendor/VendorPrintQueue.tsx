@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { AlertTriangle, CheckCircle2, Printer, RefreshCw, WifiOff } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { usePolling } from "@/components/vendor/usePolling";
 import { StatusPill, type JobStatus } from "@/components/StatusPill";
 
 interface QueueJob {
@@ -38,46 +38,31 @@ function waitingLabel(seconds: number) {
   return `${hours} hr ${minutes % 60} min`;
 }
 
-export function VendorPrintQueue({ shopId }: { shopId: string }) {
+export function VendorPrintQueue({ onCount }: { onCount?: (count: number) => void }) {
   const [data, setData] = useState<QueueResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
 
-  const loadQueue = useCallback(async () => {
+  const loadQueue = useCallback(async (signal?: AbortSignal) => {
     try {
-      const response = await fetch("/api/vendor/jobs/queue", { cache: "no-store" });
+      const response = await fetch("/api/vendor/jobs/queue", { cache: "no-store", signal });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not load the print queue.");
       setData(result);
+      onCount?.(result.jobs?.length ?? 0);
       setError("");
     } catch (loadError) {
+      if (signal?.aborted) return;
       setError(loadError instanceof Error ? loadError.message : "Could not load the print queue.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [onCount]);
 
-  useEffect(() => {
-    const initialLoad = window.setTimeout(loadQueue, 0);
-    const timer = window.setInterval(loadQueue, 10_000);
-    const supabase = createClient();
-    const channel = supabase
-      .channel(`vendor-print-queue-${shopId}`)
-      .on("postgres_changes", {
-        event: "*",
-        schema: "public",
-        table: "print_jobs",
-        filter: `shop_id=eq.${shopId}`,
-      }, loadQueue)
-      .subscribe();
-    return () => {
-      window.clearTimeout(initialLoad);
-      window.clearInterval(timer);
-      supabase.removeChannel(channel);
-    };
-  }, [loadQueue, shopId]);
+  // Poll only: print_jobs RLS hides rows from shop owners, so a Realtime subscription never fires.
+  usePolling(loadQueue, 10_000);
 
   const actOnJob = async (job: QueueJob, action: "retry" | "fail") => {
     if (action === "fail" && !window.confirm("Confirm that this print did not complete. HIMMER will close it and request a refund when an online payment is available.")) return;
@@ -127,7 +112,7 @@ export function VendorPrintQueue({ shopId }: { shopId: string }) {
         </div>
         <button
           type="button"
-          onClick={loadQueue}
+          onClick={() => void loadQueue()}
           className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-zinc-200 px-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
         >
           <RefreshCw className="h-4 w-4" /> Refresh queue

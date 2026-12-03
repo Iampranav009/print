@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { SiteHeader, SiteFooter } from "@/components/marketing/SiteChrome";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { breadcrumbSchema, getSchemaSiteUrl } from "@/components/seo/schemas";
 import type { Metadata } from "next";
+
+const siteUrl = getSchemaSiteUrl();
 
 export const metadata: Metadata = {
   title: "Partner Privacy Policy",
@@ -15,13 +19,29 @@ export const metadata: Metadata = {
       "How HIMMER handles print shop partner data: account details, bank information, agent telemetry, and transaction records.",
     url: "/vendor/privacy",
     siteName: "HIMMER",
+    locale: "en_IN",
     type: "website",
+    images: [{ url: "/for-vendors/opengraph-image", width: 1200, height: 630, alt: "HIMMER Partner Privacy Policy" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Partner Privacy Policy — HIMMER",
+    description:
+      "How HIMMER handles print shop partner data: account details, bank information, agent telemetry, and transaction records.",
+    images: ["/for-vendors/opengraph-image"],
   },
 };
 
 export default function VendorPrivacyPage() {
   return (
     <div className="hm-site" id="top">
+      <JsonLd
+        schema={breadcrumbSchema([
+          { name: "Home", url: siteUrl },
+          { name: "For print shops", url: `${siteUrl}/for-vendors` },
+          { name: "Partner Privacy Policy", url: `${siteUrl}/vendor/privacy` },
+        ])}
+      />
       <SiteHeader />
       <Breadcrumbs
         crumbs={[
@@ -116,7 +136,7 @@ export default function VendorPrivacyPage() {
           <ul>
             <li>We store a record of every job processed at your shop: job ID, page count, print settings, computed price, payment method, and status.</li>
             <li>These records are used to generate your dashboard analytics, calculate payouts, and handle customer refund disputes.</li>
-            <li>We also store your payout requests: the amount, the 2% platform fee, the net amount, the status and any notes from our team.</li>
+            <li>We also store your payout requests: the amount, any platform fee, the net amount, the status and any notes from our team.</li>
             <li>Cash orders you approve in the agent are recorded so your dashboard totals are complete.</li>
             <li>Transaction records are retained for a minimum of 3 years to comply with applicable accounting and tax regulations in India.</li>
           </ul>

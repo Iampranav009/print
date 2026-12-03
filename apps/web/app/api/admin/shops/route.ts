@@ -4,6 +4,7 @@
 import { NextRequest } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
+import { safeParseJson } from "@/lib/upload-security";
 
 const PAID_STATUSES = [
   "paid",
@@ -14,7 +15,7 @@ const PAID_STATUSES = [
   "printed",
 ];
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
@@ -25,7 +26,10 @@ export async function GET(_req: NextRequest) {
       "id, name, location, status, virtual_mode, owner_id, commission_rate, owner_phone, contact_email, contact_phone, latitude, longitude, google_place_id, created_at"
     )
     .order("created_at", { ascending: false });
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[admin/shops] GET failed:", error);
+    return Response.json({ error: "Failed to load shops" }, { status: 500 });
+  }
 
   const shopIds = (shops ?? []).map((s) => s.id as string);
   const ownerIds = Array.from(
@@ -54,7 +58,7 @@ export async function GET(_req: NextRequest) {
       ? supabase.from("agents").select("id, shop_id, platform, status, last_heartbeat").in("shop_id", shopIds)
       : Promise.resolve({ data: [] }),
     shopIds.length
-      ? supabase.from("vendor_bank_details").select("shop_id, bank_name, account_holder_name, account_number, ifsc, verified").in("shop_id", shopIds)
+      ? supabase.from("vendor_bank_details").select("shop_id, bank_name, account_holder_name, account_number, ifsc_code, verified").in("shop_id", shopIds)
       : Promise.resolve({ data: [] }),
     shopIds.length
       ? supabase.from("vendor_invites").select("shop_id, email, token, expires_at, created_at, claimed_at").in("shop_id", shopIds).order("created_at", { ascending: false })
@@ -64,14 +68,19 @@ export async function GET(_req: NextRequest) {
       : Promise.resolve({ data: [] }),
   ]);
 
-  // Query auth.admin.listUsers() to get email & metadata for owners
-  const authUserMap = new Map<string, { email?: string; phone?: string; user_metadata?: Record<string, any> }>();
+  // Query auth.admin.listUsers() across pages to get email & metadata for owners
+  const authUserMap = new Map<string, { email?: string; phone?: string; user_metadata?: Record<string, unknown> }>();
   try {
-    const { data: usersData } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    if (usersData?.users) {
-      for (const u of usersData.users) {
+    let page = 1;
+    const perPage = 1000;
+    while (true) {
+      const { data: usersData } = await supabase.auth.admin.listUsers({ page, perPage });
+      const users = usersData?.users ?? [];
+      for (const u of users) {
         authUserMap.set(u.id, { email: u.email, phone: u.phone, user_metadata: u.user_metadata });
       }
+      if (users.length < perPage) break;
+      page += 1;
     }
   } catch (err) {
     console.error("Failed to list auth users in admin shops API:", err);
@@ -79,9 +88,11 @@ export async function GET(_req: NextRequest) {
 
   const profileMap = new Map((profiles ?? []).map((p) => [p.user_id, p]));
   const pricingMap = new Map((pricingList ?? []).map((p) => [p.shop_id, p]));
-  const bankMap = new Map((bankList ?? []).map((b) => [b.shop_id, b]));
+  const bankMap = new Map(
+    (bankList ?? []).map((b) => [b.shop_id, { ...b, ifsc: b.ifsc_code }])
+  );
 
-  const printerMap = new Map<string, any[]>();
+  const printerMap = new Map<string, NonNullable<typeof printersList>[number][]>();
   for (const p of printersList ?? []) {
     const list = printerMap.get(p.shop_id) ?? [];
     list.push(p);
@@ -90,7 +101,7 @@ export async function GET(_req: NextRequest) {
 
   const agentMap = new Map((agentsList ?? []).map((a) => [a.shop_id, a]));
 
-  const inviteMap = new Map<string, any[]>();
+  const inviteMap = new Map<string, NonNullable<typeof invitesList>[number][]>();
   for (const inv of invitesList ?? []) {
     const list = inviteMap.get(inv.shop_id) ?? [];
     list.push(inv);
@@ -115,7 +126,9 @@ export async function GET(_req: NextRequest) {
     // Resolve owner email: auth user email -> contact_email -> pending invite email
     const ownerEmail = authUser?.email ?? s.contact_email ?? latestInvite?.email ?? null;
     const ownerPhone = profile?.phone ?? s.contact_phone ?? s.owner_phone ?? authUser?.phone ?? null;
-    const ownerName = profile?.full_name ?? authUser?.user_metadata?.full_name ?? null;
+    const ownerName =
+      profile?.full_name ??
+      (typeof authUser?.user_metadata?.full_name === "string" ? authUser.user_metadata.full_name : null);
 
     return {
       ...s,
@@ -162,9 +175,11 @@ export async function POST(req: NextRequest) {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
-  const body = (await req.json()) as CreateBody;
-  if (!body.name?.trim()) {
-    return Response.json({ error: "name is required" }, { status: 400 });
+  const parsed = await safeParseJson<CreateBody>(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
+  if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 160) {
+    return Response.json({ error: "name is required (1-160 chars)" }, { status: 400 });
   }
 
   const supabase = getSupabase();
@@ -180,7 +195,10 @@ export async function POST(req: NextRequest) {
     .select()
     .single();
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[admin/shops] POST failed:", error);
+    return Response.json({ error: "Failed to create shop" }, { status: 500 });
+  }
 
   // Seed default pricing so the shop is immediately usable.
   await supabase.from("pricing").insert({ shop_id: shop.id }).select();

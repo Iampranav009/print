@@ -22,7 +22,7 @@ import {
 import { PrinterAssignments } from "@/components/vendor/PrinterAssignments";
 import { PrinterModeToggle } from "@/components/vendor/PrinterModeToggle";
 import { PrinterConfigModal } from "@/components/vendor/PrinterConfigModal";
-import { type PrinterStatusData } from "@/components/vendor/PrinterStatusPill";
+import { PrinterStatusPill, type PrinterStatusData } from "@/components/vendor/PrinterStatusPill";
 import { formatRelativeTime } from "@/lib/date-utils";
 
 interface SoundSettings {
@@ -33,6 +33,7 @@ interface SoundSettings {
 
 export interface PrinterClientProps {
   initialData: {
+    can_toggle_mode?: boolean;
     discovered_printers?: Array<{ name: string; driver?: string; is_default?: boolean }>;
     discovered_at?: string | null;
     shop: { id: string; name: string; virtual_mode: boolean; cash_payments_enabled?: boolean; default_payment_method?: "online" | "cash"; online_payments_enabled?: boolean };
@@ -50,6 +51,7 @@ export interface PrinterClientProps {
       setup_notes: string | null;
       last_seen_at: string | null;
       online: boolean;
+      status?: string | null;
       color_enabled?: boolean;
       duplex_enabled?: boolean;
       discovered_printers?: Array<{ name: string; driver?: string; is_default?: boolean }>;
@@ -65,6 +67,7 @@ export interface PrinterClientProps {
     status: {
       mode: "test" | "real";
       online: boolean;
+      printer_status?: string | null;
       last_seen_at: string | null;
       heartbeat_window_seconds: number;
       agent_connected?: boolean;
@@ -82,16 +85,6 @@ interface PricingFields {
   color_page_paise: number;
   duplex_factor: number;
   min_charge_paise: number;
-}
-
-// Debounce helper
-function useDebounce<T>(value: T, delay: number): T {
-  const [debounced, setDebounced] = useState<T>(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return debounced;
 }
 
 function formatINR(paise: number): string {
@@ -174,10 +167,16 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
   // Fetch pricing on mount
   useEffect(() => {
     fetch("/api/vendor/pricing")
-      .then((r) => r.json())
-      .then((d: { pricing: PricingFields & { a3_multiplier?: number } }) => {
-        const raw = d.pricing ?? d;
-        const { a3_multiplier: _ignored, ...p } = raw as typeof raw;
+      .then(async (r) => {
+        const d = (await r.json()) as { pricing?: PricingFields & { a3_multiplier?: number } };
+        // An error body or a missing pricing row would leave the inputs showing NaN; keep the form empty instead.
+        if (!r.ok || !d.pricing) throw new Error("pricing unavailable");
+        return d as { pricing: PricingFields & { a3_multiplier?: number } };
+      })
+      .then((d) => {
+        const raw = d.pricing;
+        const p = { ...raw } as typeof raw;
+        delete p.a3_multiplier;
         setPricing(p as PricingFields);
         savedPricingRef.current = p as PricingFields;
       })
@@ -204,6 +203,10 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
         setDuplexEnabled(json.printer?.duplex_enabled ?? false);
         setOnlineEnabled(json.shop?.online_payments_enabled ?? true);
         setCashEnabled(json.shop?.cash_payments_enabled ?? false);
+        setData((prev) => ({
+          ...json,
+          can_toggle_mode: json.can_toggle_mode ?? prev.can_toggle_mode,
+        }));
       }
     } catch {
       // ignore
@@ -423,15 +426,21 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
   const currentStatusData: PrinterStatusData = {
     mode,
     online: isOnline,
+    printer_status: data.status?.printer_status ?? printer?.status ?? null,
     connection_type: printer?.connection_type ?? null,
     printer_name: printer?.bw_os_printer_name || printer?.os_printer_name || null,
     agent_connected: data.status?.agent_connected,
     last_seen_at: data.status?.last_seen_at ?? null,
   };
 
+  const hwPrinterStatus = data.status?.printer_status ?? printer?.status ?? null;
   let connectivitySub = "";
   if (!isConfigured) {
     connectivitySub = "Choose your black-and-white and color printers above to start receiving jobs.";
+  } else if (hwPrinterStatus === "paper_jam") {
+    connectivitySub = "Printer reports a paper jam. Clear the jam on the printer and retry.";
+  } else if (hwPrinterStatus === "out_of_paper") {
+    connectivitySub = "Printer is out of paper. Load paper into the tray and retry.";
   } else if (isOnline) {
     const timeStr = data.status?.last_seen_at
       ? formatRelativeTime(data.status.last_seen_at)
@@ -483,21 +492,35 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
         </div>
       )}
 
-      <PrinterAssignments
-        key={`${printer?.bw_os_printer_name ?? printer?.os_printer_name}-${printer?.color_os_printer_name ?? printer?.os_printer_name}`}
-        printers={discoveredPrinters}
-        bw={printer?.bw_os_printer_name ?? printer?.os_printer_name ?? ""}
-        color={printer?.color_os_printer_name ?? printer?.os_printer_name ?? ""}
-        discoveredAt={data.discovered_at ?? printer?.discovered_at ?? null}
-        onSaved={refreshData}
-      />
+      {mode === "real" && (
+        <PrinterAssignments
+          key={`${printer?.bw_os_printer_name ?? printer?.os_printer_name}-${printer?.color_os_printer_name ?? printer?.os_printer_name}`}
+          printers={discoveredPrinters}
+          bw={printer?.bw_os_printer_name ?? printer?.os_printer_name ?? ""}
+          color={printer?.color_os_printer_name ?? printer?.os_printer_name ?? ""}
+          discoveredAt={data.discovered_at ?? printer?.discovered_at ?? null}
+          onSaved={refreshData}
+        />
+      )}
 
-      {/* 1. Mode Card */}
-      <PrinterModeToggle
-        mode={mode}
-        status={currentStatusData}
-        onModeChange={handleModeChange}
-      />
+      {/* 1. Mode Card (admin-only toggle; non-admins on virtual shops see read-only notice) */}
+      {data.can_toggle_mode ? (
+        <PrinterModeToggle
+          mode={mode}
+          status={currentStatusData}
+          onModeChange={handleModeChange}
+        />
+      ) : mode === "test" ? (
+        <div className="bg-white rounded-2xl border border-zinc-100 p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-zinc-900">Printer mode</h2>
+            <p className="text-sm text-zinc-500 mt-1">
+              This shop is currently managed in Test mode. Contact HIMMER support to switch to a physical printer.
+            </p>
+          </div>
+          <PrinterStatusPill status={currentStatusData} isLink={false} />
+        </div>
+      ) : null}
 
       {/* 2. What customers can print (feature toggles) — shown when mode === "real" */}
       {mode === "real" && (
@@ -659,17 +682,29 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
                 {isConfigured && (
                   <span
                     className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                      isOnline
+                      hwPrinterStatus === "paper_jam" || hwPrinterStatus === "out_of_paper"
+                        ? "bg-amber-100 text-amber-800"
+                        : isOnline
                         ? "bg-emerald-100 text-emerald-700"
                         : "bg-red-100 text-red-700"
                     }`}
                   >
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${
-                        isOnline ? "bg-emerald-500" : "bg-red-500 animate-pulse"
+                        hwPrinterStatus === "paper_jam" || hwPrinterStatus === "out_of_paper"
+                          ? "bg-amber-500 animate-pulse"
+                          : isOnline
+                          ? "bg-emerald-500"
+                          : "bg-red-500 animate-pulse"
                       }`}
                     />
-                    {isOnline ? "Online" : "Offline"}
+                    {hwPrinterStatus === "paper_jam"
+                      ? "Paper jam"
+                      : hwPrinterStatus === "out_of_paper"
+                      ? "Out of paper"
+                      : isOnline
+                      ? "Online"
+                      : "Offline"}
                   </span>
                 )}
               </div>
@@ -780,7 +815,7 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
             ) : (
               <div className="py-4 text-center text-xs text-zinc-400 flex items-center justify-center gap-2">
                 <HelpCircle className="w-4 h-4 text-zinc-300" />
-                <span>No hardware connection saved yet. Click &ldquo;Configure printer&rdquo; to connect.</span>
+                <span>No hardware connection saved yet. Open &ldquo;Advanced connection details&rdquo; to connect.</span>
               </div>
             )}
           </div>
@@ -808,12 +843,13 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* B&W */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-zinc-700">
+                  <label htmlFor="pricing-bw-page" className="block text-xs font-semibold text-zinc-700">
                     B&amp;W per page (₹)
                   </label>
                   <div className="relative">
                     <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-400" />
                     <input
+                      id="pricing-bw-page"
                       type="number"
                       step="0.01"
                       min="0"
@@ -826,12 +862,13 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
 
                 {/* Colour */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-zinc-700">
+                  <label htmlFor="pricing-color-page" className="block text-xs font-semibold text-zinc-700">
                     Colour per page (₹)
                   </label>
                   <div className="relative">
                     <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-400" />
                     <input
+                      id="pricing-color-page"
                       type="number"
                       step="0.01"
                       min="0"
@@ -844,11 +881,12 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
 
                 {/* Duplex discount */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-zinc-700">
+                  <label htmlFor="pricing-duplex-discount" className="block text-xs font-semibold text-zinc-700">
                     Double-sided discount (%)
                   </label>
                   <div className="relative">
                     <input
+                      id="pricing-duplex-discount"
                       type="number"
                       step="1"
                       min="0"
@@ -871,12 +909,13 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
 
                 {/* Min charge */}
                 <div className="space-y-1.5 sm:col-span-2">
-                  <label className="block text-xs font-semibold text-zinc-700">
+                  <label htmlFor="pricing-min-charge" className="block text-xs font-semibold text-zinc-700">
                     Minimum charge per job (₹)
                   </label>
                   <div className="relative sm:max-w-xs">
                     <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-400" />
                     <input
+                      id="pricing-min-charge"
                       type="number"
                       step="0.01"
                       min="0"
@@ -961,10 +1000,11 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
               {/* Volume */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-zinc-700">Volume</label>
+                  <label htmlFor="sound-volume-range" className="text-xs font-semibold text-zinc-700">Volume</label>
                   <span className="text-xs font-mono text-zinc-500">{soundVolume}%</span>
                 </div>
                 <input
+                  id="sound-volume-range"
                   type="range"
                   min={0}
                   max={100}
@@ -983,8 +1023,9 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
 
               {/* Language */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-zinc-700">Language</label>
+                <label htmlFor="sound-language-select" className="text-xs font-semibold text-zinc-700">Language</label>
                 <select
+                  id="sound-language-select"
                   value={soundLanguage}
                   onChange={(e) => {
                     setSoundLanguage(e.target.value);
@@ -1068,7 +1109,7 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
               </span>
               <p className="text-sm font-semibold text-zinc-900">Enter in Configuration</p>
               <p className="text-xs text-zinc-500 leading-relaxed">
-                Click &ldquo;Configure printer&rdquo; above and paste your details.
+                Open &ldquo;Advanced connection details&rdquo; above and paste your details.
               </p>
             </div>
           </div>

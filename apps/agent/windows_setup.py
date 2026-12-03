@@ -11,10 +11,12 @@ import sys
 import struct
 import zipfile
 import requests
-from local_settings import CONFIG_DIR
+from local_settings import CONFIG_DIR, ensure_config_dir
 
 SUMATRA_URL = "https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip"
 SUMATRA_SHA256 = "98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544"
+# Only the ZIP archive SHA-256 is pinned above; set SUMATRA_EXE_SHA256 if pinning the extracted binary directly.
+SUMATRA_EXE_SHA256: str | None = None
 
 
 def powershell(script: str, payload: dict | None = None) -> None:
@@ -28,10 +30,15 @@ def powershell(script: str, payload: dict | None = None) -> None:
 def ensure_print_support() -> Path:
     target = CONFIG_DIR / "SumatraPDF.exe"
     if target.exists():
-        return target
+        if SUMATRA_EXE_SHA256:
+            digest = hashlib.sha256(target.read_bytes()).hexdigest().lower()
+            if digest == SUMATRA_EXE_SHA256.lower():
+                return target
+        else:
+            return target
     bundled = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "SumatraPDF.exe"
     if bundled.is_file():
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        ensure_config_dir(CONFIG_DIR)
         temporary = CONFIG_DIR / "SumatraPDF.exe.tmp"
         shutil.copy2(bundled, temporary)
         os.replace(temporary, target)
@@ -47,7 +54,7 @@ def ensure_print_support() -> Path:
         if len(names) != 1:
             raise RuntimeError("Unexpected PDF printing package.")
         data = archive.read(names[0])
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_config_dir(CONFIG_DIR)
     temporary = CONFIG_DIR / "SumatraPDF.exe.tmp"
     temporary.write_bytes(data)
     os.replace(temporary, target)
@@ -57,7 +64,7 @@ def ensure_print_support() -> Path:
 def install_app() -> Path:
     if not getattr(sys, "frozen", False):
         raise RuntimeError("Use the Windows download to install HIMMER.")
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_config_dir(CONFIG_DIR)
     destination = CONFIG_DIR / "HIMMER.exe"
     if Path(sys.executable).resolve() != destination.resolve():
         try:

@@ -68,6 +68,8 @@ function ShopContent() {
   const [activeTab, setActiveTab] = useState<"general" | "location">(initialTab);
   const [shop, setShop] = useState<ShopData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
 
@@ -88,7 +90,8 @@ function ShopContent() {
     const load = async () => {
       try {
         const res = await fetch("/api/vendor/me");
-        if (res.ok) {
+        if (!res.ok) throw new Error("load failed");
+        {
           const data = await res.json();
           if (data.shop) {
             setShop(data.shop);
@@ -101,12 +104,14 @@ function ShopContent() {
             setPlaceId(data.shop.google_place_id ?? "");
           }
         }
+      } catch {
+        setLoadError("Could not load your shop details. Check your connection and try again.");
       } finally {
         setLoading(false);
       }
     };
     load();
-  }, []);
+  }, [reloadKey]);
 
   // Save Shop General Info
   const handleSaveGeneral = async (e: React.FormEvent) => {
@@ -210,6 +215,21 @@ function ShopContent() {
       <div className="space-y-4 animate-pulse max-w-4xl">
         <div className="h-12 w-64 bg-zinc-200 rounded-2xl mb-4" />
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 h-96" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="max-w-lg rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-700" role="alert">
+        <p>{loadError}</p>
+        <button
+          type="button"
+          onClick={() => { setLoadError(null); setLoading(true); setReloadKey((k) => k + 1); }}
+          className="mt-3 rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+        >
+          Retry
+        </button>
       </div>
     );
   }

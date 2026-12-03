@@ -4,6 +4,9 @@ pywin32==306
 pywin32-ctypes==0.2.0
 pillow==9.5.0
 pystray==0.19.5
+customtkinter==6.0.0
+darkdetect==0.8.0
+packaging==24.2
 requests==2.32.4
 urllib3==2.2.3
 charset-normalizer==3.4.4

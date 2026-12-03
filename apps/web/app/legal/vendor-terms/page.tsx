@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { SiteHeader, SiteFooter } from "@/components/marketing/SiteChrome";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { breadcrumbSchema, getSchemaSiteUrl } from "@/components/seo/schemas";
 import type { Metadata } from "next";
+
+const siteUrl = getSchemaSiteUrl();
 
 export const metadata: Metadata = {
   title: "Partner Agreement",
   description:
-    "Terms for print shops partnering with HIMMER: free onboarding, 2% platform fee on online payments, payout requests, refunds, Print Agent licence and acceptable use.",
+    "Terms for print shops partnering with HIMMER: free onboarding, 7-day trial and subscription plans, payout requests, refunds, Print Agent licence and acceptable use.",
   robots: { index: true, follow: true },
   alternates: { canonical: "/vendor/terms" },
   openGraph: {
@@ -15,13 +19,29 @@ export const metadata: Metadata = {
       "Terms for print shop partners on HIMMER: onboarding, fees, payout terms, software licence, and acceptable use.",
     url: "/vendor/terms",
     siteName: "HIMMER",
+    locale: "en_IN",
     type: "website",
+    images: [{ url: "/for-vendors/opengraph-image", width: 1200, height: 630, alt: "HIMMER Partner Agreement" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Partner Agreement — HIMMER",
+    description:
+      "Terms for print shop partners on HIMMER: onboarding, fees, payout terms, software licence, and acceptable use.",
+    images: ["/for-vendors/opengraph-image"],
   },
 };
 
 export default function VendorTermsPage() {
   return (
     <div className="hm-site" id="top">
+      <JsonLd
+        schema={breadcrumbSchema([
+          { name: "Home", url: siteUrl },
+          { name: "For print shops", url: `${siteUrl}/for-vendors` },
+          { name: "Partner Agreement", url: `${siteUrl}/vendor/terms` },
+        ])}
+      />
       <SiteHeader />
       <Breadcrumbs
         crumbs={[
@@ -47,7 +67,7 @@ export default function VendorTermsPage() {
         <section style={{ marginBottom: "2rem" }}>
           <h2>Who this agreement is for</h2>
           <p>
-            This agreement applies to any individual or business ("Partner", "you") that registers a print shop on the
+            This agreement applies to any individual or business (&quot;Partner&quot;, &quot;you&quot;) that registers a print shop on the
             HIMMER platform, installs the HIMMER Print Agent, or uses the HIMMER Partner Portal. If you are a customer
             using HIMMER to print documents, see our <Link href="/terms">Customer Terms</Link>.
           </p>
@@ -72,19 +92,19 @@ export default function VendorTermsPage() {
           <ul>
             <li>You must be at least 18 years old and legally authorised to operate a print shop business in India.</li>
             <li>You must provide accurate shop details, including name, location, and contact information.</li>
-            <li>Onboarding is guided by the HIMMER team. Joining is free, and there is no setup fee or subscription.</li>
+            <li>Onboarding is guided by the HIMMER team. Joining is free, there is no setup fee, and each new shop gets a 7-day free trial.</li>
             <li>You must provide valid bank or UPI details to receive payouts. Payouts are unavailable until HIMMER has verified those details.</li>
             <li>HIMMER may decline to onboard or may suspend a partner at any time if it determines that the shop is not operating legitimately.</li>
           </ul>
         </section>
 
         <section style={{ marginBottom: "2rem" }}>
-          <h2>Pricing and platform fee</h2>
+          <h2>Pricing, plans and platform fee</h2>
           <ul>
             <li>You set your own per-page rates for B&W, colour, A3, and duplex prints from the partner dashboard.</li>
-            <li>HIMMER charges a flat platform fee of <strong>2%</strong> on online (UPI) payments collected through the platform. There is no fee on cash orders, and no subscription or monthly charge.</li>
-            <li>The fee is calculated when you request a payout. Your payouts page shows the gross amount, the fee and the net amount before you submit the request.</li>
-            <li>HIMMER may change the fee with at least 30 days&apos; notice by email.</li>
+            <li>HIMMER currently charges <strong>no commission</strong> on payments collected through the platform. After the 7-day free trial, continued use requires a Plus plan (₹299 per 30 days, up to 2,000 paid print jobs per period) or a Pro plan (₹599 per 30 days, unlimited paid print jobs).</li>
+            <li>Your payouts page shows the amount, any fee and the net amount before you submit a payout request.</li>
+            <li>HIMMER may change plan prices or introduce a commission with at least 30 days&apos; notice by email.</li>
             <li>Prices displayed to customers are locked server-side based on your configured rates. You are responsible for ensuring your rates are correct and up to date.</li>
           </ul>
         </section>
@@ -92,7 +112,7 @@ export default function VendorTermsPage() {
         <section style={{ marginBottom: "2rem" }}>
           <h2>Payouts</h2>
           <ul>
-            <li>Your available balance is the online amount collected for jobs that were paid and printed, minus the 2% fee, minus any payout you have already requested.</li>
+            <li>Your available balance is the online amount collected for jobs that were paid and printed, minus any fee that applies, minus any payout you have already requested.</li>
             <li>You request a payout from your dashboard. Each request is reviewed by the HIMMER team and then paid to the bank account or UPI ID registered in your dashboard.</li>
             <li>Payouts unlock only after HIMMER has verified your bank or UPI details. HIMMER is not responsible for failed payouts caused by incorrect details you have provided.</li>
             <li>HIMMER may reject, withhold or delay a payout request if there is an open dispute, a suspected policy violation, or a pending refund that affects the balance.</li>

@@ -13,6 +13,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/vendor": "Overview",
   "/vendor/analytics": "Analytics",
   "/vendor/payouts": "Wallet",
+  "/vendor/plans": "Plan",
   "/vendor/shop": "Shop",
   "/vendor/printer": "Printer",
   "/vendor/agent-download": "Print agent",

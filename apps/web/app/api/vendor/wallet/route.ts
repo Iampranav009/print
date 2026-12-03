@@ -2,22 +2,11 @@
 // Same math as /api/vendor/payouts but returns only what the wallet UI
 // needs, so the header can refresh cheaply on every page.
 
-import { NextRequest } from "next/server";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { getSupabase } from "@/lib/supabase";
+import { calculateVendorPayoutBalance, PAYOUT_PAID_STATUSES } from "@/lib/payout-balance";
 
-const PLATFORM_FEE_BPS = 200; // 2.00%
-
-const PAID_STATUSES = [
-  "paid",
-  "dispatched",
-  "printing",
-  "awaiting_release",
-  "released",
-  "printed",
-];
-
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const authed = await createServerSupabase();
   const { data: { user } } = await authed.auth.getUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -25,20 +14,20 @@ export async function GET(_req: NextRequest) {
   const supabase = getSupabase();
   const { data: shop } = await supabase
     .from("shops")
-    .select("id")
+    .select("id, virtual_mode, commission_rate")
     .eq("owner_id", user.id)
     .maybeSingle();
   if (!shop) return Response.json({ error: "No shop assigned" }, { status: 404 });
 
-  const [{ data: jobs }, { data: requests }, { data: bank }] = await Promise.all([
+  const [jobsInitial, { data: requests }, { data: bank }] = await Promise.all([
     supabase
       .from("print_jobs")
-      .select("price_paise, payment_method")
+      .select("price_paise, payment_method, is_virtual")
       .eq("shop_id", shop.id)
-      .in("status", PAID_STATUSES),
+      .in("status", [...PAYOUT_PAID_STATUSES]),
     supabase
       .from("payout_requests")
-      .select("status, net_payout_paise")
+      .select("status, amount_paise, net_payout_paise")
       .eq("shop_id", shop.id),
     supabase
       .from("vendor_bank_details")
@@ -47,36 +36,40 @@ export async function GET(_req: NextRequest) {
       .maybeSingle(),
   ]);
 
-  const online_collection_paise = (jobs ?? []).filter((j) => j.payment_method !== "cash").reduce(
-    (sum, j) => sum + (j.price_paise as number),
-    0
-  );
-  const cash_collection_paise = (jobs ?? []).filter((j) => j.payment_method === "cash").reduce(
-    (sum, j) => sum + (j.price_paise as number), 0
-  );
-  const platform_fee_paise = Math.floor(
-    (online_collection_paise * PLATFORM_FEE_BPS) / 10_000
-  );
-  const lifetime_available_paise = Math.max(
-    0,
-    online_collection_paise - platform_fee_paise
-  );
+  let jobs = jobsInitial.data as Array<{
+    price_paise: number;
+    payment_method?: string | null;
+    is_virtual?: boolean | null;
+  }> | null;
+  if (["42703", "PGRST204"].includes(jobsInitial.error?.code ?? "")) {
+    const fallback = await supabase
+      .from("print_jobs")
+      .select("price_paise, payment_method")
+      .eq("shop_id", shop.id)
+      .in("status", [...PAYOUT_PAID_STATUSES]);
+    jobs = fallback.data;
+  }
 
-  const withheld_paise = (requests ?? [])
-    .filter((r) => ["pending", "approved", "paid"].includes(r.status as string))
-    .reduce((sum, r) => sum + (r.net_payout_paise as number), 0);
-
-  const available_paise = Math.max(0, lifetime_available_paise - withheld_paise);
+  const summary = calculateVendorPayoutBalance({
+    jobs: jobs ?? [],
+    requests: (requests ?? []) as Array<{ status: string; amount_paise?: number | null; net_payout_paise?: number | null }>,
+    hasBank: !!bank,
+    bankVerified: !!bank?.verified,
+    virtualMode: !!shop.virtual_mode,
+    commissionRate: (shop as { commission_rate?: number | null }).commission_rate ?? 0,
+  });
 
   return Response.json({
     currency: "INR",
-    available_paise,
-    lifetime_earned_paise: lifetime_available_paise,
-    withheld_paise,
-    can_withdraw: !!bank?.verified && available_paise > 0,
+    platform_fee_bps: summary.platform_fee_bps,
+    available_paise: summary.available_paise,
+    lifetime_earned_paise: summary.lifetime_available_paise,
+    withheld_paise: summary.already_requested_paise,
+    can_withdraw: !shop.virtual_mode && !!bank?.verified && summary.available_paise > 0,
     bank_verified: !!bank?.verified,
-    online_collection_paise,
-    cash_collection_paise,
-    total_collection_paise: online_collection_paise + cash_collection_paise,
+    virtual_mode: !!shop.virtual_mode,
+    online_collection_paise: summary.online_collection_paise,
+    cash_collection_paise: summary.cash_collection_paise,
+    total_collection_paise: summary.gross_revenue_paise,
   });
 }

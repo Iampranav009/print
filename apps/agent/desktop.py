@@ -9,18 +9,19 @@ import sys
 import threading
 import tempfile
 import ctypes
+from ctypes import wintypes
 import tkinter as tk
 from tkinter import messagebox
 import customtkinter as ctk
-
-# Prevent Windows sleep/hibernate while the agent is running.
-_ES_CONTINUOUS    = 0x80000000
-_ES_SYSTEM_REQUIRED = 0x00000001
 import webbrowser
 import requests
-from local_settings import CONFIG_DIR, load_settings, save_settings
+from local_settings import CONFIG_DIR, load_settings, save_settings, set_keep_awake
 from pairing import parse_link, redeem_link, TRUSTED_HOST
 from printing.discovery import get_discovered_printers
+
+_SINGLE_INSTANCE_MUTEX = "Local\\HIMMER-Agent-GUI"
+_SHOW_WINDOW_EVENT = "Local\\HIMMER-Agent-Show"
+_ERROR_ALREADY_EXISTS = 183
 
 # ── HIMMER brand palette (globals.css) ────────────────────────────────────────
 _BG      = "#f6f7f2"   # canvas
@@ -44,12 +45,14 @@ def _f(size: int = 12, weight: str = "normal") -> ctk.CTkFont:
 
 
 class HimmerWindow:
-    def __init__(self, root: ctk.CTk, background: bool = False):
+    def __init__(self, root: ctk.CTk, background: bool = False, show_event_handle=None):
         self.root = root
         self.events: queue.Queue = queue.Queue()
         self.printers: list = []
         self.scan_busy = False
         self.connect_busy = False
+        self.installed_handoff = False
+        self.auth_revoked = False
         self.stop_event = threading.Event()
         self.tray = None
         self.runtime = False
@@ -57,6 +60,8 @@ class HimmerWindow:
         self.settings: dict = {}
         self.settings_error: str | None = None
         self.cash_windows: dict = {}
+        self.cash_buttons: dict = {}
+        self._show_event_handle = show_event_handle
         try:
             self.settings = load_settings()
         except Exception:
@@ -126,7 +131,7 @@ class HimmerWindow:
 
         pa = ctk.CTkFrame(pc, fg_color="transparent")
         pa.pack(anchor="w")
-        self._outline_btn(pa, "Refresh printers", self.scan).pack(side="left")
+        self._outline_btn(pa, "Refresh printers", lambda: self.scan(manual=True)).pack(side="left")
         self._outline_btn(pa, "Print a test page", self.test_printer).pack(side="left", padx=8)
 
         # ── 2. Connect ────────────────────────────────────────
@@ -318,7 +323,9 @@ class HimmerWindow:
     def dashboard(self):
         webbrowser.open(f"https://{TRUSTED_HOST}/vendor/printer")
 
-    def scan(self):
+    def scan(self, manual: bool = False):
+        if self.runtime and not manual:
+            return
         if self.scan_busy:
             return
         self.scan_busy = True
@@ -329,7 +336,7 @@ class HimmerWindow:
                 self.events.put(("scan_error", "Cannot read printers. Check the Windows Print Spooler service."))
                 return
             try:
-                if self.settings.get("AGENT_TOKEN") and not self.runtime:
+                if self.settings.get("AGENT_TOKEN") and not self.runtime and not self.installed_handoff:
                     response = requests.post(
                         f"{self.settings['PRINTBUDDY_API_BASE']}/api/agent/heartbeat",
                         headers={"Authorization": f"Bearer {self.settings['AGENT_TOKEN']}"},
@@ -337,14 +344,14 @@ class HimmerWindow:
                     response.raise_for_status()
                     self.events.put(("connection", {**response.json(), "connected": True}))
             except Exception:
-                if self.settings.get("AGENT_TOKEN") and not self.runtime:
+                if self.settings.get("AGENT_TOKEN") and not self.runtime and not self.installed_handoff:
                     self.events.put(("connection", {"connected": False}))
             finally:
                 self.events.put(("printers", printers))
         threading.Thread(target=work, daemon=True).start()
 
     def connect(self):
-        if self.runtime:
+        if self.runtime and not self.auth_revoked:
             messagebox.showinfo("Already connected",
                                 "This computer is already connected. Quit HIMMER from the tray before switching shops.")
             return
@@ -360,25 +367,19 @@ class HimmerWindow:
             return
         self.connect_busy = True
         self.connect_button.configure(state="disabled")
-        self._set_status("Installing HIMMER and preparing PDF printing…", "info")
+        self._set_status("Validating connection link and preparing PDF printing…", "info")
         link = self.link.get()
+        restart_in_process = self.runtime and self.auth_revoked
         def work():
             try:
                 from windows_setup import install_app, register_startup, start_installed
-                executable = install_app()
-                register_startup(executable)
                 settings = redeem_link(link)
+                executable = install_app()
                 settings["SUMATRAPDF_PATH"] = str(CONFIG_DIR / "SumatraPDF.exe")
                 save_settings(settings)
-                start_installed()
-                try:
-                    requests.post(
-                        f"{settings['PRINTBUDDY_API_BASE']}/api/agent/heartbeat",
-                        headers={"Authorization": f"Bearer {settings['AGENT_TOKEN']}"},
-                        json={"discoveredPrinters": get_discovered_printers()},
-                        timeout=15).raise_for_status()
-                except Exception:
-                    pass
+                register_startup(executable)
+                if not restart_in_process:
+                    start_installed()
                 self.events.put(("connected", settings))
             except Exception as error:
                 text = str(error) if not isinstance(error, requests.RequestException) else \
@@ -460,16 +461,33 @@ class HimmerWindow:
             pystray.MenuItem("Quit HIMMER", quit_app)))
         threading.Thread(target=self.tray.run, daemon=True).start()
 
+        self._start_worker()
+
+    def _start_worker(self):
+        stop_event = self.stop_event
+
         def worker():
             try:
                 import agent
                 agent.CASH_REQUEST_HANDLER = lambda job: self.events.put(("cash_request", job))
                 agent.CONNECTION_STATUS_HANDLER = lambda state: self.events.put(("connection", state))
-                agent.main(stop_event=self.stop_event)
+                started = agent.main(stop_event=stop_event)
+                if started is False:
+                    self.events.put(("duplicate_instance", None))
             except Exception:
                 self.events.put(("fatal", None))
         self.agent_thread = threading.Thread(target=worker, name="print-worker", daemon=True)
         self.agent_thread.start()
+
+    def restart_runtime(self):
+        """Re-pair in a live tray app: the old worker idles after a 401, and a second process cannot start (single-instance mutex)."""
+        old_thread = self.agent_thread
+        self.stop_event.set()
+
+        def work():
+            old_thread.join(timeout=30)
+            self.events.put(("runtime_restart", old_thread.is_alive()))
+        threading.Thread(target=work, daemon=True).start()
 
     def close(self):
         if self.runtime:
@@ -477,38 +495,63 @@ class HimmerWindow:
         elif not self.connect_busy:
             self.root.destroy()
 
+    def _update_printer_list(self, printers: list[dict]) -> None:
+        sel = self.printer_list.curselection()
+        sel_name = self.printers[sel[0]]["name"] if sel and sel[0] < len(self.printers) else None
+        self.printers = printers
+        self.printer_list.delete(0, tk.END)
+        for i, p in enumerate(printers):
+            st = p.get("status")
+            if p.get("available") is False:
+                suffix = " — Paper jam" if st == "paper_jam" else (" — Out of paper" if st == "out_of_paper" else " — Offline")
+            else:
+                suffix = " — Installed"
+            default = " (default)" if p.get("isDefault") else ""
+            self.printer_list.insert(tk.END, f"  {p['name']}{suffix}{default}")
+            if p["name"] == sel_name:
+                self.printer_list.selection_set(i)
+        n = len(printers)
+        self.scan_status.set(
+            f"{n} printer{'s' if n != 1 else ''} found · refreshes automatically"
+            if printers else "No printers found. Add a printer in Windows Settings.")
+
     def pump(self):
+        if self._show_event_handle and sys.platform == "win32":
+            try:
+                if ctypes.windll.kernel32.WaitForSingleObject(self._show_event_handle, 0) == 0:
+                    self.root.deiconify()
+                    self.root.lift()
+            except Exception:
+                pass
         try:
             while True:
                 kind, value = self.events.get_nowait()
                 if kind in ("printers", "scan_error"):
                     self.scan_busy = False
                     if kind == "printers":
-                        sel = self.printer_list.curselection()
-                        sel_name = self.printers[sel[0]]["name"] if sel and sel[0] < len(self.printers) else None
-                        self.printers = value
-                        self.printer_list.delete(0, tk.END)
-                        for i, p in enumerate(value):
-                            suffix = " — Offline" if p.get("available") is False else " — Installed"
-                            default = " (default)" if p.get("isDefault") else ""
-                            self.printer_list.insert(tk.END, f"  {p['name']}{suffix}{default}")
-                            if p["name"] == sel_name:
-                                self.printer_list.selection_set(i)
-                        n = len(value)
-                        self.scan_status.set(
-                            f"{n} printer{'s' if n != 1 else ''} found · refreshes automatically"
-                            if value else "No printers found. Add a printer in Windows Settings.")
+                        self._update_printer_list(value)
                     else:
                         self.scan_status.set(value)
                         self._log(value, "ERROR")
-                    self.root.after(5_000, self.scan)
+                    if not self.runtime:
+                        self.root.after(5_000, self.scan)
 
                 elif kind == "connection":
                     connected = value.get("connected")
+                    if value.get("authRevoked"):
+                        self.auth_revoked = True
+                        self.connect_button.configure(state="normal")
+                        self.connection_status.set("Connection expired or revoked — paste a new connection link.")
+                        self._conn_lbl.configure(text_color=_ERR_FG)
+                        self.assignment_status.set("Re-pair this computer from your HIMMER dashboard to resume printing.")
+                        self._set_status("Connection expired or revoked. Paste a new connection link above.", "error")
+                        continue
                     self.connection_status.set(
                         f"Connected to {self.settings.get('SHOP_NAME', 'your shop')}"
                         if connected else "Shop connection lost — check internet or reconnect.")
                     self._conn_lbl.configure(text_color=_BRAND if connected else _ERR_FG)
+                    if connected and "discoveredPrinters" in value:
+                        self._update_printer_list(value["discoveredPrinters"])
                     config = value.get("printerConfig") or {}
                     bw = config.get("bw_os_printer_name") or config.get("os_printer_name")
                     color = config.get("color_os_printer_name") or config.get("os_printer_name")
@@ -524,14 +567,27 @@ class HimmerWindow:
                         self.assignment_status.set("Printer readiness cannot be confirmed while disconnected.")
 
                 elif kind == "connected":
+                    restart = self.runtime and self.auth_revoked
                     self.settings = value
                     self.connect_busy = False
+                    self.installed_handoff = True
+                    self.auth_revoked = False
+                    if restart:
+                        self.connect_button.configure(state="disabled")
+                        self.restart_runtime()
                     self.link.set("")
                     shop = value["SHOP_NAME"]
                     self._set_status(f"Connected to {shop}. Ready! Open the dashboard to choose printers.", "success")
                     self._show_connect_modal(
                         True, "Connected!",
                         f"Your shop \"{shop}\" is now connected.\nReturn to the dashboard to choose printers.")
+
+                elif kind == "runtime_restart":
+                    if value:
+                        self._set_status("Could not restart printing. Quit HIMMER from the tray and open it again.", "error")
+                    else:
+                        self.stop_event = threading.Event()
+                        self._start_worker()
 
                 elif kind == "error":
                     self.connect_busy = False
@@ -552,12 +608,34 @@ class HimmerWindow:
 
                 elif kind == "cash_result":
                     job_id, ok, message = value
-                    win = self.cash_windows.pop(job_id, None)
-                    if win and win.winfo_exists():
-                        win.destroy()
-                    if not ok:
-                        messagebox.showerror("Cash payment", message)
+                    if ok:
+                        self.cash_buttons.pop(job_id, None)
+                        win = self.cash_windows.pop(job_id, None)
+                        if win and win.winfo_exists():
+                            win.destroy()
+                    else:
+                        win = self.cash_windows.get(job_id)
+                        win_alive = bool(win and win.winfo_exists())
+                        if win_alive:
+                            for btn in self.cash_buttons.get(job_id, ()):
+                                btn.configure(state="normal")
+                        else:
+                            self.cash_windows.pop(job_id, None)
+                            self.cash_buttons.pop(job_id, None)
+                            try:
+                                import agent
+                                agent.forget_cash_request(job_id)
+                            except Exception:
+                                pass
+                        messagebox.showerror("Cash payment", message, parent=win if win_alive else self.root)
                         self._log(f"Cash payment update failed: {message}", "ERROR")
+
+                elif kind == "duplicate_instance":
+                    self.exit_code = 0
+                    if self.tray:
+                        self.tray.stop()
+                    self.root.destroy()
+                    return
 
                 elif kind == "quit":
                     self.stop_event.set()
@@ -575,10 +653,29 @@ class HimmerWindow:
             pass
         self.root.after(100, self.pump)
 
+    def dismiss_cash_request(self, job_id: str) -> None:
+        self.cash_buttons.pop(job_id, None)
+        win = self.cash_windows.pop(job_id, None)
+        if win and win.winfo_exists():
+            win.destroy()
+        try:
+            import agent
+            agent.forget_cash_request(job_id)
+        except Exception:
+            pass
+
     def show_cash_request(self, job):
         job_id = job.get("id")
-        if not job_id or job_id in self.cash_windows:
+        if not job_id:
             return
+        existing = self.cash_windows.get(job_id)
+        if existing is not None:
+            if existing.winfo_exists():
+                existing.deiconify()
+                existing.lift()
+                return
+            self.cash_windows.pop(job_id, None)
+            self.cash_buttons.pop(job_id, None)
         popup = ctk.CTkToplevel(self.root)
         self.cash_windows[job_id] = popup
         popup.title("HIMMER — Cash payment")
@@ -622,20 +719,25 @@ class HimmerWindow:
 
         row = ctk.CTkFrame(f, fg_color="transparent")
         row.pack(fill="x", side="bottom")
-        ctk.CTkButton(row, text="Payment received",
+        btn_yes = ctk.CTkButton(row, text="Payment received",
                       command=lambda: self.decide_cash(job_id, "received"),
                       fg_color=_PRIMARY, hover_color="#083d25", text_color="white",
-                      corner_radius=8, height=42, font=_f(12, "bold"), width=170).pack(side="left")
-        ctk.CTkButton(row, text="Not received",
+                      corner_radius=8, height=42, font=_f(12, "bold"), width=170)
+        btn_yes.pack(side="left")
+        btn_no = ctk.CTkButton(row, text="Not received",
                       command=lambda: self.decide_cash(job_id, "not_received"),
                       fg_color=_SURFACE, hover_color="#f4f4f5",
                       text_color=_ERR_FG, border_width=1, border_color=_BORDER,
-                      corner_radius=8, height=42, font=_f(11), width=120).pack(side="right")
+                      corner_radius=8, height=42, font=_f(11), width=120)
+        btn_no.pack(side="right")
+        self.cash_buttons[job_id] = (btn_yes, btn_no)
 
         popup.bell()
-        popup.protocol("WM_DELETE_WINDOW", popup.withdraw)
+        popup.protocol("WM_DELETE_WINDOW", lambda jid=job_id: self.dismiss_cash_request(jid))
 
     def decide_cash(self, job_id, decision):
+        for btn in self.cash_buttons.get(job_id, ()):
+            btn.configure(state="disabled")
         def work():
             try:
                 r = requests.post(
@@ -655,8 +757,37 @@ class HimmerWindow:
             return
         if self.tray:
             self.tray.stop()
-        ctypes.windll.kernel32.SetThreadExecutionState(_ES_CONTINUOUS)  # release keep-awake
+        set_keep_awake(False)
         self.root.destroy()
+
+
+def _acquire_single_instance(background: bool):
+    """Acquire a per-user GUI/background mutex on Windows.
+
+    Returns (acquired, mutex_handle, show_event_handle).
+    """
+    if sys.platform != "win32":
+        return True, None, None
+    k32 = ctypes.windll.kernel32
+    k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.CreateMutexW.restype = wintypes.HANDLE
+    k32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.CreateEventW.restype = wintypes.HANDLE
+    k32.SetEvent.argtypes = [wintypes.HANDLE]
+    k32.SetEvent.restype = wintypes.BOOL
+
+    mutex = k32.CreateMutexW(None, False, _SINGLE_INSTANCE_MUTEX)
+    already_running = bool(mutex and k32.GetLastError() == _ERROR_ALREADY_EXISTS)
+    show_event = k32.CreateEventW(None, False, False, _SHOW_WINDOW_EVENT)
+    if already_running:
+        if not background and show_event:
+            k32.SetEvent(show_event)
+        if mutex:
+            k32.CloseHandle(mutex)
+        if show_event:
+            k32.CloseHandle(show_event)
+        return False, None, None
+    return True, mutex, show_event
 
 
 def main():
@@ -670,12 +801,37 @@ def main():
             "printers": get_discovered_printers(),
             "test_pdf": make_test_page().startswith(b"%PDF")}), encoding="utf-8")
         return
-    ctypes.windll.kernel32.SetThreadExecutionState(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED)
+
+    background = "--background" in sys.argv
+    installed = Path(sys.executable).resolve() == (CONFIG_DIR / "HIMMER.exe").resolve()
+    try:
+        has_token = bool(load_settings().get("AGENT_TOKEN"))
+    except Exception:
+        # A corrupt config or failed DPAPI decrypt must not stop the window opening; it shows the error and asks to reconnect.
+        has_token = False
+    will_run_runtime = background or (installed and has_token)
+    mutex_handle = None
+    show_event_handle = None
+    if will_run_runtime:
+        acquired, mutex_handle, show_event_handle = _acquire_single_instance(background)
+        if not acquired:
+            return
+
+    set_keep_awake(True)
     ctk.set_appearance_mode("light")
-    root = ctk.CTk()
-    app = HimmerWindow(root, background="--background" in sys.argv)
-    root.mainloop()
-    raise SystemExit(app.exit_code)
+    try:
+        root = ctk.CTk()
+        app = HimmerWindow(root, background=background, show_event_handle=show_event_handle)
+        root.mainloop()
+        raise SystemExit(app.exit_code)
+    finally:
+        set_keep_awake(False)
+        if sys.platform == "win32":
+            k32 = ctypes.windll.kernel32
+            if show_event_handle:
+                k32.CloseHandle(show_event_handle)
+            if mutex_handle:
+                k32.CloseHandle(mutex_handle)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,6 @@
 // and lifetime revenue snapshot. Vendors without a claimed shop are omitted;
 // use /api/admin/invites for the invite-pipeline view.
 
-import { NextRequest } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
 
@@ -15,7 +14,7 @@ const PAID_STATUSES = [
   "printed",
 ];
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
@@ -26,7 +25,10 @@ export async function GET(_req: NextRequest) {
     .select("id, name, location, status, virtual_mode, owner_id, contact_email, contact_phone, created_at")
     .not("owner_id", "is", null)
     .order("created_at", { ascending: false });
-  if (shopsErr) return Response.json({ error: shopsErr.message }, { status: 500 });
+  if (shopsErr) {
+    console.error("[admin/vendors] GET failed:", shopsErr);
+    return Response.json({ error: "Failed to load vendors" }, { status: 500 });
+  }
 
   const ownerIds = Array.from(new Set((shops ?? []).map((s) => s.owner_id as string)));
   const shopIds = (shops ?? []).map((s) => s.id as string);

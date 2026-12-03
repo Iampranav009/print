@@ -1,4 +1,4 @@
-export const runtime = "edge";
+export const dynamic = "force-static";
 
 export function GET() {
   const body = `# HIMMER
@@ -18,8 +18,8 @@ Documents are private: stored with short-lived links and deleted after printing.
 
 ## For print shops (partners)
 
-- Free to join. No setup fee, no monthly subscription, no new hardware.
-- Platform fee: a flat 2% on online (UPI) payments only. Cash orders carry no fee.
+- Free to join with a 7-day free trial. No setup fee, no new hardware. After the trial: Plus (₹299/month, up to 2,000 prints) or Pro (₹599/month, unlimited prints).
+- Commission: none currently. HIMMER charges no platform fee on print earnings.
 - Shops set their own rates for black & white, colour, A3 and double-sided prints.
 - Install the HIMMER Print Agent on the shop PC: Windows 10/11 (64-bit), a Windows 7 SP1 edition, or Raspberry Pi / Linux using CUPS. No port forwarding is needed because the agent only connects outward.
 - Go live in six steps: tell us about your shop, sign in and add details, download the Print Agent, paste the one-time connection link (single use, expires in 10 minutes), choose printers and rates, print a test.
@@ -30,6 +30,7 @@ Documents are private: stored with short-lived links and deleted after printing.
 
 - / — Homepage for customers
 - /for-vendors — Print shop partner page: problems solved, install steps, pricing, FAQ
+- /s/[shopId] — Public print shop landing page (rates, printer status, directions, and start-printing link)
 - /login — Customer sign-in
 - /vendor/login — Partner sign-in
 - /support — Help centre for customers and shops

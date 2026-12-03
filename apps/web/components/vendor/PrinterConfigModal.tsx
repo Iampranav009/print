@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { X, ChevronRight, AlertCircle, Wifi, Usb, Globe, Clock } from "lucide-react";
+import { useFocusTrap } from "@/components/vendor/Modal";
 
 export type ConnectionType = "wifi" | "usb" | "network";
 
@@ -65,22 +66,7 @@ export function PrinterConfigModal({
   const [error, setError] = useState<string | null>(null);
 
   // Close on Escape & trap focus
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
-
-  useEffect(() => {
-    if (!open || !dialogRef.current) return;
-    const focusable = dialogRef.current.querySelector<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    );
-    focusable?.focus();
-  }, [open]);
+  useFocusTrap(dialogRef, open, onClose);
 
   if (!open) return null;
 

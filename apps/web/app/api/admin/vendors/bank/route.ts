@@ -8,6 +8,7 @@
 import { NextRequest } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
+import { isValidUuid, safeParseJson } from "@/lib/upload-security";
 
 export async function GET(req: NextRequest) {
   const gate = await requireAdmin();
@@ -17,12 +18,18 @@ export async function GET(req: NextRequest) {
   const shopId = req.nextUrl.searchParams.get("shopId");
 
   if (shopId) {
+    if (!isValidUuid(shopId)) {
+      return Response.json({ error: "Invalid shopId" }, { status: 400 });
+    }
     const { data, error } = await supabase
       .from("vendor_bank_details")
       .select("*")
       .eq("shop_id", shopId)
       .maybeSingle();
-    if (error) return Response.json({ error: error.message }, { status: 500 });
+    if (error) {
+      console.error("[admin/vendors/bank] GET one failed:", error);
+      return Response.json({ error: "Failed to load bank details" }, { status: 500 });
+    }
     if (!data) return Response.json({ error: "Not found" }, { status: 404 });
     return Response.json({ bank: data });
   }
@@ -31,7 +38,10 @@ export async function GET(req: NextRequest) {
     .from("vendor_bank_details")
     .select("shop_id, account_holder_name, account_number, ifsc_code, bank_name, branch, upi_id, verified, created_at, updated_at")
     .order("updated_at", { ascending: false });
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[admin/vendors/bank] GET list failed:", error);
+    return Response.json({ error: "Failed to load bank details" }, { status: 500 });
+  }
 
   const shopIds = (banks ?? []).map((b) => b.shop_id as string);
   const { data: shops } = shopIds.length
@@ -79,9 +89,11 @@ export async function PATCH(req: NextRequest) {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
-  const body = (await req.json()) as PatchBody;
-  if (!body.shop_id || typeof body.verified !== "boolean") {
-    return Response.json({ error: "shop_id and verified (boolean) are required" }, { status: 400 });
+  const parsed = await safeParseJson<PatchBody>(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
+  if (!isValidUuid(body.shop_id) || typeof body.verified !== "boolean") {
+    return Response.json({ error: "Valid shop_id (UUID) and verified (boolean) are required" }, { status: 400 });
   }
 
   const supabase = getSupabase();
@@ -92,6 +104,9 @@ export async function PATCH(req: NextRequest) {
     .select()
     .single();
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[admin/vendors/bank] PATCH failed:", error);
+    return Response.json({ error: "Failed to update bank verification" }, { status: 500 });
+  }
   return Response.json({ bank: data });
 }

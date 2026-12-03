@@ -15,7 +15,10 @@
       "name": "Scan a printer",
       "short_name": "Scan now",
       "url": "/app/scan",
-      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+      "icons": [
+        { "src": "/favicon-192.png", "sizes": "192x192", "type": "image/png" },
+        { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+      ]
     }
   ],
   "share_target": {
@@ -67,6 +70,18 @@
       "type": "image/png",
       "sizes": "512x512",
       "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
     }
   ]
 }

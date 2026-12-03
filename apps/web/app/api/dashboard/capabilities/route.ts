@@ -1,5 +1,6 @@
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
+import { isValidUuid, safeParseJson } from "@/lib/upload-security";
 import type { PrinterCapabilities } from "@printbuddy/shared";
 import { NextRequest } from "next/server";
 
@@ -23,15 +24,16 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: gate.error }, { status: gate.status });
   }
 
-  const body = await req.json();
-  const { shopId, action, capabilities } = body as {
+  const parsed = await safeParseJson(req);
+  if (!parsed.ok) return parsed.response;
+  const { shopId, action, capabilities } = parsed.data as {
     shopId: string;
     action: "set_manual" | "reset";
     capabilities?: PrinterCapabilities;
   };
 
-  if (!shopId) {
-    return Response.json({ error: "shopId required" }, { status: 400 });
+  if (!isValidUuid(shopId)) {
+    return Response.json({ error: "Valid shopId (UUID) required" }, { status: 400 });
   }
 
   const supabase = getSupabase();

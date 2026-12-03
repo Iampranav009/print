@@ -4,7 +4,7 @@
 // the mobile print page sends.
 
 import { getSupabase } from "@/lib/supabase";
-import { computePrice } from "@/lib/pricing";
+import { computePrice, MAX_COPIES, MAX_TOTAL_PAGES } from "@/lib/pricing";
 import type { PrintOptions, Pricing } from "@printbuddy/shared";
 import { NextRequest } from "next/server";
 
@@ -36,7 +36,12 @@ interface Body {
 const VIRTUAL_SHOP_ID = "00000000-0000-0000-0000-000000000001";
 
 export async function POST(req: NextRequest) {
-  const body = (await req.json()) as Body;
+  let body: Body;
+  try {
+    body = (await req.json()) as Body;
+  } catch {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
   // Accept both { totalPages } and { pageCount }
   const totalPages = body.totalPages ?? body.pageCount;
@@ -62,8 +67,28 @@ export async function POST(req: NextRequest) {
   const shopId =
     body.shopId && body.shopId !== "virtual" ? body.shopId : VIRTUAL_SHOP_ID;
 
-  if (!totalPages || totalPages < 1) {
-    return Response.json({ error: "totalPages is required" }, { status: 400 });
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(shopId)) {
+    return Response.json({ error: "Invalid shopId" }, { status: 400 });
+  }
+
+  if (
+    typeof totalPages !== "number" ||
+    !Number.isInteger(totalPages) ||
+    totalPages < 1 ||
+    totalPages > MAX_TOTAL_PAGES
+  ) {
+    return Response.json(
+      { error: `totalPages must be an integer between 1 and ${MAX_TOTAL_PAGES}` },
+      { status: 400 }
+    );
+  }
+
+  const copies = flatOptions.copies ?? 1;
+  if (typeof copies !== "number" || !Number.isInteger(copies) || copies < 1 || copies > MAX_COPIES) {
+    return Response.json(
+      { error: `copies must be an integer between 1 and ${MAX_COPIES}` },
+      { status: 400 }
+    );
   }
 
   const supabase = getSupabase();

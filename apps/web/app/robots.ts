@@ -1,15 +1,16 @@
 import type { MetadataRoute } from "next";
+import { getSiteUrl } from "@/lib/public-shop";
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://www.himmer.in";
+  const baseUrl = getSiteUrl();
 
   return {
     rules: [
       {
         userAgent: "*",
-        // Longest match wins, so the public partner legal pages stay crawlable
-        // while the rest of /vendor/ (dashboard, onboarding) stays private.
-        allow: ["/", "/for-vendors", "/vendor/privacy", "/vendor/terms"],
+        // Longest match wins, so /vendor/privacy, /vendor/terms, and /s/ stay crawlable
+        // while /vendor/ (dashboard, onboarding) and private app routes stay blocked.
+        allow: ["/", "/for-vendors", "/s/", "/vendor/privacy", "/vendor/terms"],
         disallow: [
           "/api/",
           "/agent/",
@@ -19,7 +20,6 @@ export default function robots(): MetadataRoute.Robots {
           "/app/",
           "/auth/",
           "/j/",
-          "/s/",
           "/kiosk/",
           "/share-target",
           "/preview-check",

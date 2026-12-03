@@ -352,7 +352,8 @@ function InvitesSection() {
   }, [filterShopId]);
 
   useEffect(() => {
-    fetchData();
+    const timer = setTimeout(() => void fetchData(), 0);
+    return () => clearTimeout(timer);
   }, [fetchData]);
 
   const handleCreate = async (e: React.FormEvent) => {

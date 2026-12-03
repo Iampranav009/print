@@ -23,24 +23,27 @@ export function WalletChip() {
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchWallet = async () => {
-    try {
-      const res = await fetch("/api/vendor/wallet");
-      if (res.ok) {
-        const data = await res.json();
-        setWallet(data);
-      }
-    } catch {
-      // ignore — keep showing last known state
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchWallet();
-    const interval = setInterval(fetchWallet, 60_000);
-    return () => clearInterval(interval);
+    let active = true;
+    const fetchWallet = async () => {
+      try {
+        const res = await fetch("/api/vendor/wallet");
+        if (res.ok && active) {
+          const data = await res.json();
+          setWallet(data);
+        }
+      } catch {
+        // ignore — keep showing last known state
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void fetchWallet();
+    const interval = setInterval(() => void fetchWallet(), 60_000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, []);
 
   if (loading) {

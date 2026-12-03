@@ -20,6 +20,16 @@ def parse_link(link: str) -> tuple[str, str]:
             f"Link must start with https:// — got '{url.scheme}://'. "
             "Copy the link again from your HIMMER dashboard."
         )
+    if url.username is not None or url.password is not None or "@" in url.netloc:
+        raise ValueError(
+            "Link must not contain a username or password. "
+            "Copy the link directly from your HIMMER dashboard."
+        )
+    if url.port is not None or ":" in url.netloc:
+        raise ValueError(
+            "Link must not specify a port number. "
+            "Copy the link directly from your HIMMER dashboard."
+        )
     if host not in _TRUSTED_HOSTS:
         raise ValueError(
             f"Link must come from himmer.in — got '{host or '(no host)'}'. "
@@ -29,6 +39,11 @@ def parse_link(link: str) -> tuple[str, str]:
         raise ValueError(
             f"Link path must be /agent/connect — got '{url.path or '(empty)'}'. "
             "Copy the full link from your dashboard."
+        )
+    if url.query or url.params or "?" in raw.split("#", 1)[0]:
+        raise ValueError(
+            "Link contains unexpected query parameters. "
+            "Copy the link directly from your HIMMER dashboard."
         )
     fragment = url.fragment
     if not fragment:

@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { refundFailedJob } from "@/lib/refunds";
 import { broadcastToKiosk } from "@/lib/kiosk-broadcast";
+import { advancePendingVirtualJobs } from "@/lib/virtual-print";
 
 /** How long things live, in minutes. The privacy and refund pages describe these numbers. */
 export const RETENTION = {
@@ -9,6 +10,8 @@ export const RETENTION = {
   finishedFile: 5,
   /** An unpaid order, or an upload never turned into an order, expires after this. */
   unpaid: 20,
+  /** A cash order waits for the customer to pay at the counter, so it lives longer than an online order. */
+  cashUnpaid: 60,
   /** A paid order that hasn't printed by now is failed and refunded instead of printing late. */
   waitingToPrint: 30,
 };
@@ -33,13 +36,25 @@ export async function deleteDocuments(paths: string[]) {
 export async function expireStaleJobs() {
   const supabase = getSupabase();
 
-  const { data: expired, error: expireError } = await supabase
-    .from("print_jobs")
-    .update({ status: "expired" })
-    .in("status", UNPAID)
-    .lt("updated_at", minutesAgo(RETENTION.unpaid))
-    .select("id");
-  if (expireError) console.error("[retention] Could not expire unpaid jobs", expireError);
+  // Online orders expire after `unpaid`; cash orders (paid at the counter) after `cashUnpaid`.
+  const [{ data: expiredOnline, error: expireError }, { data: expiredCash, error: cashExpireError }] = await Promise.all([
+    supabase
+      .from("print_jobs")
+      .update({ status: "expired" })
+      .in("status", UNPAID)
+      .or("payment_method.is.null,payment_method.neq.cash")
+      .lt("updated_at", minutesAgo(RETENTION.unpaid))
+      .select("id"),
+    supabase
+      .from("print_jobs")
+      .update({ status: "expired" })
+      .in("status", UNPAID)
+      .eq("payment_method", "cash")
+      .lt("updated_at", minutesAgo(RETENTION.cashUnpaid))
+      .select("id"),
+  ]);
+  if (expireError || cashExpireError) console.error("[retention] Could not expire unpaid jobs", expireError ?? cashExpireError);
+  const expired = [...(expiredOnline ?? []), ...(expiredCash ?? [])];
   if (expired?.length) {
     await supabase
       .from("payments")
@@ -93,17 +108,23 @@ export async function purgeExpiredFiles() {
 }
 
 export async function runCleanup() {
+  const virtualAdvanced = await advancePendingVirtualJobs();
   const jobs = await expireStaleJobs();
   const deletedFiles = await purgeExpiredFiles();
-  return { ...jobs, deletedFiles };
+  return { ...jobs, deletedFiles, virtualAdvanced };
 }
 
 let lastRun = 0;
 
 /** Runs cleanup after the current response, at most once a minute per server instance. */
 export function scheduleCleanup() {
-  // Dev shares the live database but uses sandbox Cashfree keys, which can't refund live payments.
-  if (process.env.NODE_ENV !== "production") return;
+  // Only run automatic background cleanup/refunds in real production deployments
+  // (never in local dev, sandbox, or Vercel preview deployments).
+  const isProdDeployment =
+    process.env.NODE_ENV === "production" &&
+    (process.env.VERCEL_ENV ? process.env.VERCEL_ENV === "production" : true) &&
+    process.env.CASHFREE_ENV === "production";
+  if (!isProdDeployment) return;
   if (Date.now() - lastRun < 60_000) return;
   lastRun = Date.now();
   after(() => runCleanup().then(

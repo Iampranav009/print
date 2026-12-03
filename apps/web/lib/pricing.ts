@@ -1,19 +1,58 @@
 import type { Pricing, PrintOptions, PriceBreakdown } from "@printbuddy/shared";
 
+// Practical print cap; also bounds PDF parsing work (PDF-bomb guard).
+export const MAX_TOTAL_PAGES = 1000;
+export const MAX_COPIES = 99;
+const MAX_PAGE_RANGE_PARTS = 200;
+
 export function parsePageRange(
   range: string | null,
   totalPages: number
 ): number {
+  if (!Number.isInteger(totalPages) || totalPages < 1 || totalPages > MAX_TOTAL_PAGES) {
+    throw new Error(`Document page count must be between 1 and ${MAX_TOTAL_PAGES}`);
+  }
   if (!range) return totalPages;
-  const pages = new Set<number>();
-  for (const part of range.split(",")) {
+
+  const parts = range.split(",");
+  if (parts.length > MAX_PAGE_RANGE_PARTS) {
+    throw new Error(`Page range cannot contain more than ${MAX_PAGE_RANGE_PARTS} segments`);
+  }
+
+  const intervals: Array<[number, number]> = [];
+  for (const part of parts) {
     const match = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
     if (!match) throw new Error("Enter a valid page range, such as 1-3,5");
-    const start = Number(match[1]), end = Number(match[2] ?? match[1]);
-    if (start < 1 || end > totalPages || end < start) throw new Error("Page range is outside this document");
-    for (let page = start; page <= end; page++) pages.add(page);
+    const start = Number(match[1]);
+    const end = Number(match[2] ?? match[1]);
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < 1 ||
+      end > totalPages ||
+      end < start
+    ) {
+      throw new Error("Page range is outside this document");
+    }
+    intervals.push([start, end]);
   }
-  return pages.size;
+
+  intervals.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+  let count = 0;
+  let [curStart, curEnd] = intervals[0];
+  for (let i = 1; i < intervals.length; i++) {
+    const [s, e] = intervals[i];
+    if (s <= curEnd + 1) {
+      if (e > curEnd) curEnd = e;
+    } else {
+      count += curEnd - curStart + 1;
+      curStart = s;
+      curEnd = e;
+    }
+  }
+  count += curEnd - curStart + 1;
+  return count;
 }
 
 export function computePrice(
@@ -21,7 +60,12 @@ export function computePrice(
   options: PrintOptions,
   totalPages: number
 ): PriceBreakdown {
-  if (!Number.isInteger(options.copies) || options.copies < 1 || options.copies > 99) throw new Error("Copies must be between 1 and 99");
+  if (!Number.isInteger(totalPages) || totalPages < 1 || totalPages > MAX_TOTAL_PAGES) {
+    throw new Error(`Document page count must be between 1 and ${MAX_TOTAL_PAGES}`);
+  }
+  if (!Number.isInteger(options.copies) || options.copies < 1 || options.copies > MAX_COPIES) {
+    throw new Error(`Copies must be between 1 and ${MAX_COPIES}`);
+  }
   if (![1, 2, 4, 6, 9].includes(options.numberUp)) throw new Error("Unsupported pages per sheet");
   const selected_pages = parsePageRange(options.pageRange, totalPages);
   const number_up = Math.max(options.numberUp || 1, 1);

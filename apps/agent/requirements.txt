@@ -1,3 +1,6 @@
 requests>=2.31.0
 pycups>=2.0.1;sys_platform=="linux"
 pyttsx3>=2.90
+customtkinter>=6.0.0;sys_platform=="win32"
+darkdetect>=0.8.0;sys_platform=="win32"
+packaging>=24.0;sys_platform=="win32"

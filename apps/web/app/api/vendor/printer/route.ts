@@ -9,6 +9,7 @@
 import { NextRequest } from "next/server";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { getSupabase } from "@/lib/supabase";
+import { isAdmin } from "@/lib/admin";
 import { getVendorPrinterData, getVendorShopId } from "@/lib/vendor-server";
 
 async function requireVendorShop() {
@@ -42,14 +43,14 @@ interface PrinterConfigBody {
   online_payments_enabled?: boolean;
 }
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const { user, shopId } = await requireVendorShop();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (!shopId) return Response.json({ error: "No shop assigned" }, { status: 404 });
 
   try {
     const data = await getVendorPrinterData(shopId);
-    return Response.json(data);
+    return Response.json({ ...data, can_toggle_mode: isAdmin(user) });
   } catch (err) {
     console.error("[vendor/printer] GET failed:", err);
     return Response.json({ error: "Could not load printer connection status" }, { status: 503 });
@@ -61,10 +62,29 @@ export async function PUT(req: NextRequest) {
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (!shopId) return Response.json({ error: "No shop assigned" }, { status: 404 });
 
-  const body = (await req.json()) as PrinterConfigBody;
-  if (body.connection_type && !body.os_printer_name?.trim()) {
-    return Response.json({ error: "Select an installed printer on the shop computer." }, { status: 400 });
+  let body: PrinterConfigBody & { virtual_mode?: unknown };
+  try {
+    body = (await req.json()) as PrinterConfigBody & { virtual_mode?: unknown };
+  } catch {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
+  if (!body || typeof body !== "object") {
+    return Response.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  const adminUser = isAdmin(user);
+  if (body.mode !== undefined || body.virtual_mode !== undefined) {
+    if (!adminUser) {
+      return Response.json(
+        { error: "Only admins can switch printer test mode." },
+        { status: 403 }
+      );
+    }
+    if (body.mode !== undefined && body.mode !== "test" && body.mode !== "real") {
+      return Response.json({ error: "Invalid printer mode" }, { status: 400 });
+    }
+  }
+
   const supabase = getSupabase();
   const routingChanged = body.bw_os_printer_name !== undefined || body.color_os_printer_name !== undefined;
   if (routingChanged) {
@@ -72,27 +92,70 @@ export async function PUT(req: NextRequest) {
         typeof body.color_os_printer_name !== "string" || !body.color_os_printer_name.trim()) {
       return Response.json({ error: "Choose a printer for both black-and-white and color. You can use the same printer." }, { status: 400 });
     }
-    const { data: discovery } = await supabase.from("shops").select("discovered_printers, discovered_at").eq("id", shopId).single();
+    body.os_printer_name = body.bw_os_printer_name;
+  }
+  // Checked after routing normalisation so a routing-only update that sets connection_type is valid.
+  if (body.connection_type && !body.os_printer_name?.trim()) {
+    return Response.json({ error: "Select an installed printer on the shop computer." }, { status: 400 });
+  }
+  const namesToCheck = [body.bw_os_printer_name, body.color_os_printer_name, body.os_printer_name]
+    .filter((n): n is string => typeof n === "string" && n.trim() !== "");
+  if (namesToCheck.length > 0) {
+    const { data: discovery } = await supabase.from("shops").select("discovered_printers").eq("id", shopId).single();
     const names = new Set((discovery?.discovered_printers ?? []).map((p: { name: string }) => p.name));
-    if (!names.has(body.bw_os_printer_name) || !names.has(body.color_os_printer_name)) {
+    // shortcut: when the agent has reported no printers yet, manual entry is allowed (the modal offers it); tighten once discovery is mandatory.
+    if (names.size > 0 && !namesToCheck.every((n) => names.has(n.trim()) || names.has(n))) {
       return Response.json({ error: "Select a printer detected by the HIMMER app. Wait for discovery to refresh." }, { status: 400 });
     }
-    body.os_printer_name = body.bw_os_printer_name;
+  }
+  if (body.port !== undefined && body.port !== null && (!Number.isInteger(body.port) || body.port < 1 || body.port > 65535)) {
+    return Response.json({ error: "Port must be a whole number between 1 and 65535." }, { status: 400 });
+  }
+  if (body.sound_enabled !== undefined && typeof body.sound_enabled !== "boolean") {
+    return Response.json({ error: "sound_enabled must be true or false." }, { status: 400 });
+  }
+  if (body.sound_language !== undefined && (typeof body.sound_language !== "string" || body.sound_language.length > 10)) {
+    return Response.json({ error: "Invalid sound language." }, { status: 400 });
   }
 
   // 1. Update shop-level fields (virtual_mode + optional sound settings).
   // Do this FIRST so a mode toggle succeeds even if the printer table is
   // missing migration 0016's new columns.
   const shopPatch: Record<string, unknown> = {};
-  if (body.mode !== undefined) shopPatch.virtual_mode = body.mode === "test";
+  if (adminUser) {
+    if (body.mode !== undefined) shopPatch.virtual_mode = body.mode === "test";
+    else if (typeof body.virtual_mode === "boolean") shopPatch.virtual_mode = body.virtual_mode;
+  }
   if (body.sound_enabled !== undefined) shopPatch.sound_enabled = body.sound_enabled;
   if (body.sound_language !== undefined) shopPatch.sound_language = body.sound_language;
   if (body.sound_volume !== undefined) {
     const vol = Math.round(body.sound_volume);
     if (vol >= 0 && vol <= 100) shopPatch.sound_volume = vol;
   }
-  if (body.online_payments_enabled !== undefined) shopPatch.online_payments_enabled = body.online_payments_enabled;
-  if (body.cash_payments_enabled !== undefined) shopPatch.cash_payments_enabled = body.cash_payments_enabled;
+  if (body.online_payments_enabled !== undefined || body.cash_payments_enabled !== undefined) {
+    for (const key of ["online_payments_enabled", "cash_payments_enabled"] as const) {
+      if (body[key] !== undefined && typeof body[key] !== "boolean") {
+        return Response.json({ error: "Payment toggles must be true or false." }, { status: 400 });
+      }
+    }
+    const { data: current } = await supabase
+      .from("shops")
+      .select("online_payments_enabled, cash_payments_enabled, default_payment_method")
+      .eq("id", shopId)
+      .maybeSingle();
+    const online = body.online_payments_enabled ?? current?.online_payments_enabled ?? true;
+    const cash = body.cash_payments_enabled ?? current?.cash_payments_enabled ?? false;
+    if (!online && !cash) {
+      // Customers could not pay at all.
+      return Response.json({ error: "Keep at least one payment method enabled." }, { status: 400 });
+    }
+    shopPatch.online_payments_enabled = online;
+    shopPatch.cash_payments_enabled = cash;
+    // Never leave a disabled method as the default.
+    const wanted = body.default_payment_method ?? current?.default_payment_method ?? "online";
+    if (wanted === "cash" && !cash) shopPatch.default_payment_method = "online";
+    else if (wanted === "online" && !online) shopPatch.default_payment_method = "cash";
+  }
   if (body.default_payment_method !== undefined) {
     if (!['online', 'cash'].includes(body.default_payment_method)) {
       return Response.json({ error: "Invalid default payment method" }, { status: 400 });
@@ -111,7 +174,7 @@ export async function PUT(req: NextRequest) {
     if (shopErr) {
       console.error("[vendor/printer] shops update failed", shopErr);
       return Response.json(
-        { error: `Could not update shop settings: ${shopErr.message}`, detail: shopErr },
+        { error: "Could not update shop settings" },
         { status: 500 }
       );
     }
@@ -150,8 +213,10 @@ export async function PUT(req: NextRequest) {
   if (body.host !== undefined) patch.host = body.host?.trim() || null;
   if (body.port !== undefined) patch.port = body.port;
   if (body.wifi_ssid !== undefined) patch.wifi_ssid = body.wifi_ssid?.trim() || null;
-  if (body.os_printer_name !== undefined)
-    patch.os_printer_name = body.os_printer_name?.trim() || null;
+  const trimmedOsPrinterName = body.os_printer_name?.trim();
+  if (trimmedOsPrinterName) {
+    patch.os_printer_name = trimmedOsPrinterName;
+  }
   if (body.setup_notes !== undefined) patch.setup_notes = body.setup_notes;
   if (body.color_enabled !== undefined) patch.color_enabled = body.color_enabled;
   if (body.duplex_enabled !== undefined) patch.duplex_enabled = body.duplex_enabled;
@@ -206,8 +271,9 @@ export async function PUT(req: NextRequest) {
         "Migration 0016 is not applied — printer connection fields skipped. Run supabase/migrations/0016_printer_connection.sql in Supabase to enable Wi-Fi/USB/Network config.";
     }
     if (result.error) {
+      console.error("[vendor/printer] update failed", result.error);
       return Response.json(
-        { error: `Printer row update failed: ${result.error.message}` },
+        { error: "Could not update printer settings" },
         { status: 500 }
       );
     }
@@ -216,7 +282,7 @@ export async function PUT(req: NextRequest) {
     const insertRow: Record<string, unknown> = {
       shop_id: shopId,
       os_printer_name: body.os_printer_name?.trim() || "default",
-      mode: body.mode ?? "test",
+      mode: adminUser && body.mode ? body.mode : "real",
       connection_type: body.connection_type ?? null,
       host: body.host?.trim() || null,
       port: body.port ?? null,
@@ -237,8 +303,9 @@ export async function PUT(req: NextRequest) {
         "Migration 0016 is not applied — printer row created without connection fields.";
     }
     if (result.error) {
+      console.error("[vendor/printer] insert failed", result.error);
       return Response.json(
-        { error: `Could not create printer row: ${result.error.message}` },
+        { error: "Could not create printer configuration" },
         { status: 500 }
       );
     }

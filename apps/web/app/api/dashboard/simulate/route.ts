@@ -1,7 +1,7 @@
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
-import { PDFDocument } from "pdf-lib";
-import { computePrice, parsePageRange } from "@/lib/pricing";
+import { isValidUuid, safeParseJson } from "@/lib/upload-security";
+import { computePrice } from "@/lib/pricing";
 import type { PrintOptions, Pricing } from "@printbuddy/shared";
 import { NextRequest } from "next/server";
 import crypto from "crypto";
@@ -41,14 +41,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = await req.json();
-  const { action, shopId, jobId, status, reason } = body as {
+  const parsed = await safeParseJson(req);
+  if (!parsed.ok) return parsed.response;
+  const { action, shopId, jobId, status, reason } = parsed.data as {
     action: string;
     shopId?: string;
     jobId?: string;
     status?: string;
     reason?: string;
   };
+  if (shopId !== undefined && !isValidUuid(shopId)) {
+    return Response.json({ error: "Invalid shopId" }, { status: 400 });
+  }
+  if (jobId !== undefined && !isValidUuid(jobId)) {
+    return Response.json({ error: "Invalid jobId" }, { status: 400 });
+  }
 
   const supabase = getSupabase();
 
@@ -63,7 +70,8 @@ export async function POST(req: NextRequest) {
       .upload(filePath, pdfBuf, { contentType: "application/pdf", upsert: true });
 
     if (upErr) {
-      return Response.json({ error: `Upload failed: ${upErr.message}` }, { status: 500 });
+      console.error("[dashboard/simulate] upload failed:", upErr);
+      return Response.json({ error: "Upload failed" }, { status: 500 });
     }
 
     const { data: pricing, error: pricingErr } = await supabase
@@ -96,36 +104,48 @@ export async function POST(req: NextRequest) {
     };
 
     const breakdown = computePrice(pricing as Pricing, options, 1);
-    const releaseCode = String(Math.floor(1000 + Math.random() * 9000));
 
-    const { data: job, error: jobErr } = await supabase
+    const insertRow = {
+      shop_id: sid,
+      file_path: filePath,
+      file_mime: "application/pdf",
+      pages: 1,
+      copies: 1,
+      color: false,
+      orientation: "portrait",
+      paper: "A4",
+      duplex: false,
+      duplex_edge: "long",
+      page_range: null,
+      number_up: 1,
+      collate: true,
+      quality: "normal",
+      media_type: "plain",
+      reverse: false,
+      scaling: "none",
+      finishings: [] as string[],
+      sides_billed: breakdown.sides,
+      price_paise: breakdown.price_paise,
+      status: "priced",
+      is_virtual: true,
+    };
+
+    let { data: job, error: jobErr } = await supabase
       .from("print_jobs")
-      .insert({
-        shop_id: sid,
-        file_path: filePath,
-        file_mime: "application/pdf",
-        pages: 1,
-        copies: 1,
-        color: false,
-        orientation: "portrait",
-        paper: "A4",
-        duplex: false,
-        duplex_edge: "long",
-        page_range: null,
-        number_up: 1,
-        collate: true,
-        quality: "normal",
-        media_type: "plain",
-        reverse: false,
-        scaling: "none",
-        finishings: [],
-        sides_billed: breakdown.sides,
-        price_paise: breakdown.price_paise,
-        status: "priced",
-        release_code: releaseCode,
-      })
+      .insert(insertRow)
       .select("id")
       .single();
+    if (["42703", "PGRST204"].includes(jobErr?.code ?? "")) {
+      const { is_virtual: _ignored, ...legacyRow } = insertRow;
+      void _ignored;
+      const fallback = await supabase
+        .from("print_jobs")
+        .insert(legacyRow)
+        .select("id")
+        .single();
+      job = fallback.data;
+      jobErr = fallback.error;
+    }
 
     if (jobErr || !job) {
       return Response.json({ error: "Failed to create job" }, { status: 500 });
@@ -134,7 +154,6 @@ export async function POST(req: NextRequest) {
     return Response.json({
       jobId: job.id,
       pricePaise: breakdown.price_paise,
-      releaseCode,
     });
   }
 

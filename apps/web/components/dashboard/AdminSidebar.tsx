@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
 import { useRouter } from "next/navigation";
+import { useFocusTrap } from "@/components/vendor/Modal";
 import {
   LayoutDashboard,
   BarChart3,
@@ -12,12 +13,14 @@ import {
   Store,
   MailPlus,
   ShieldCheck,
+  CreditCard,
   LogOut,
   ChevronDown,
   X,
   Menu,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { clearClientSessionCaches } from "@/lib/pending-share";
 
 export type AdminSection =
   | "overview"
@@ -25,6 +28,7 @@ export type AdminSection =
   | "payouts"
   | "bankVerifications"
   | "vendors"
+  | "subscriptions"
   | "printers"
   | "shops"
   | "invites";
@@ -43,6 +47,7 @@ const NAV_ITEMS: { id: AdminSection; label: string; icon: React.ElementType }[] 
   { id: "payouts", label: "Payout requests", icon: Wallet },
   { id: "bankVerifications", label: "Bank verifications", icon: ShieldCheck },
   { id: "vendors", label: "Vendors", icon: Users },
+  { id: "subscriptions", label: "Subscriptions", icon: CreditCard },
   { id: "printers", label: "Printers", icon: Printer },
   { id: "shops", label: "Shops", icon: Store },
   { id: "invites", label: "Vendor invites", icon: MailPlus },
@@ -99,6 +104,7 @@ function SidebarContent({
   const signOut = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
+    await clearClientSessionCaches();
     router.push("/login");
   };
 
@@ -175,6 +181,8 @@ function SidebarContent({
 
 export function AdminSidebar(props: AdminSidebarProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  useFocusTrap(drawerRef, drawerOpen, () => setDrawerOpen(false));
 
   return (
     <>
@@ -183,9 +191,11 @@ export function AdminSidebar(props: AdminSidebarProps) {
       </aside>
 
       <button
+        type="button"
         onClick={() => setDrawerOpen(true)}
         className="lg:hidden fixed top-4 left-4 z-40 p-2 rounded-xl bg-white border border-zinc-200 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
         aria-label="Open navigation menu"
+        aria-expanded={drawerOpen}
       >
         <Menu className="w-5 h-5 text-zinc-700" />
       </button>
@@ -199,7 +209,12 @@ export function AdminSidebar(props: AdminSidebarProps) {
       )}
 
       <aside
-        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 transition-transform duration-300 ${
+        ref={drawerRef}
+        inert={!drawerOpen}
+        aria-hidden={!drawerOpen}
+        tabIndex={-1}
+        aria-label="Admin mobile navigation"
+        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 transition-transform duration-300 outline-none ${
           drawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >

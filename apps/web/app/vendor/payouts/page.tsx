@@ -55,6 +55,7 @@ function StatusBadge({ status }: { status: PayoutStatus }) {
 export default function VendorPayoutsPage() {
   const [data, setData] = useState<PayoutData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -64,18 +65,27 @@ export default function VendorPayoutsPage() {
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/vendor/payouts");
-      if (res.ok) {
-        setData(await res.json());
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setLoadError(body.error ?? `Failed to load payout balance (${res.status})`);
+        return;
       }
+      setData(await res.json());
+      setLoadError(null);
+    } catch {
+      setLoadError("Could not reach server to load payout balance.");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    load();
+    const initialLoad = setTimeout(load, 0);
     const interval = setInterval(load, 30_000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initialLoad);
+      clearInterval(interval);
+    };
   }, [load]);
 
   const submit = async (e: React.FormEvent) => {
@@ -124,16 +134,45 @@ export default function VendorPayoutsPage() {
     );
   }
 
+  const feeBps = data?.platform_fee_bps ?? 0;
+  const hasFee = feeBps > 0;
+  const showHistoryFeeCol = hasFee || (data?.requests ?? []).some((r) => r.platform_fee_paise > 0);
+  const parsedAmountRupees = parseFloat(amount);
+  const parsedGrossPaise =
+    amount && Number.isFinite(parsedAmountRupees) && parsedAmountRupees > 0
+      ? Math.round(parsedAmountRupees * 100)
+      : 0;
+  const previewFeePaise = Math.floor((parsedGrossPaise * feeBps) / 10_000);
+  const previewNetPaise = parsedGrossPaise - previewFeePaise;
+
   return (
     <div className="space-y-6">
+      {loadError && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm text-red-700">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="px-3 py-1.5 rounded-xl bg-white border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Balance summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 p-5">
           <p className="text-sm font-medium text-zinc-500">Lifetime revenue</p>
           <p className="mt-1 text-2xl font-bold text-zinc-900 tabular-nums">
             {formatPaise(data?.gross_revenue_paise ?? 0)}
           </p>
-          <p className="mt-1 text-xs text-zinc-400">Gross collected before platform fees</p>
+          <p className="mt-1 text-xs text-zinc-400">
+            {hasFee ? "Gross collected before platform fees" : "Total collected (online + cash)"}
+          </p>
         </div>
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 p-5">
           <p className="text-sm font-medium text-zinc-500">Online collection</p>
@@ -158,7 +197,7 @@ export default function VendorPayoutsPage() {
             {formatPaise(data?.available_paise ?? 0)}
           </p>
           <p className="mt-1 text-xs text-indigo-100">
-            After {((data?.platform_fee_bps ?? 200) / 100).toFixed(2)}% platform fee
+            {hasFee ? `After ${(feeBps / 100).toFixed(2)}% platform fee` : "No platform fee"}
           </p>
         </div>
       </div>
@@ -245,16 +284,20 @@ export default function VendorPayoutsPage() {
                 </button>
               )}
             </div>
-            {amount && Number.isFinite(parseFloat(amount)) && parseFloat(amount) > 0 && (
+            {parsedGrossPaise > 0 && hasFee && (
               <p className="mt-2 text-xs text-zinc-500">
-                Platform fee ({((data?.platform_fee_bps ?? 200) / 100).toFixed(2)}%):{" "}
-                {formatPaise(Math.floor(parseFloat(amount) * 100 * (data?.platform_fee_bps ?? 200) / 10_000))} · Net to
-                you:{" "}
+                Platform fee ({(feeBps / 100).toFixed(2)}%):{" "}
+                {formatPaise(previewFeePaise)} · Net to you:{" "}
                 <span className="font-semibold text-zinc-800">
-                  {formatPaise(
-                    Math.round(parseFloat(amount) * 100) -
-                      Math.floor(parseFloat(amount) * 100 * (data?.platform_fee_bps ?? 200) / 10_000)
-                  )}
+                  {formatPaise(previewNetPaise)}
+                </span>
+              </p>
+            )}
+            {parsedGrossPaise > 0 && !hasFee && (
+              <p className="mt-2 text-xs text-zinc-500">
+                No platform fee · You receive:{" "}
+                <span className="font-semibold text-zinc-800">
+                  {formatPaise(parsedGrossPaise)}
                 </span>
               </p>
             )}
@@ -323,7 +366,9 @@ export default function VendorPayoutsPage() {
                 <tr className="text-left border-b border-zinc-100">
                   <th className="px-6 py-3 text-xs font-medium text-zinc-500 uppercase tracking-wide">Requested</th>
                   <th className="px-4 py-3 text-xs font-medium text-zinc-500 uppercase tracking-wide">Amount</th>
-                  <th className="px-4 py-3 text-xs font-medium text-zinc-500 uppercase tracking-wide">Fee</th>
+                  {showHistoryFeeCol && (
+                    <th className="px-4 py-3 text-xs font-medium text-zinc-500 uppercase tracking-wide">Fee</th>
+                  )}
                   <th className="px-4 py-3 text-xs font-medium text-zinc-500 uppercase tracking-wide">Net</th>
                   <th className="px-4 py-3 text-xs font-medium text-zinc-500 uppercase tracking-wide">Status</th>
                   <th className="px-6 py-3 text-xs font-medium text-zinc-500 uppercase tracking-wide">Note</th>
@@ -339,7 +384,9 @@ export default function VendorPayoutsPage() {
                       })}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-zinc-900 font-medium">{formatPaise(r.amount_paise)}</td>
-                    <td className="px-4 py-3 tabular-nums text-zinc-500">{formatPaise(r.platform_fee_paise)}</td>
+                    {showHistoryFeeCol && (
+                      <td className="px-4 py-3 tabular-nums text-zinc-500">{formatPaise(r.platform_fee_paise)}</td>
+                    )}
                     <td className="px-4 py-3 tabular-nums text-zinc-900 font-medium">
                       {formatPaise(r.net_payout_paise)}
                     </td>

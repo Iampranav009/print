@@ -7,6 +7,122 @@ const sizes: Record<string, [number, number]> = { A4: [595.28,841.89], A3:[841.8
 // 10 mm ≈ 28.35 pt — matches the default printable area of most inkjet/laser printers.
 const MARGIN_PT = 28.35;
 
+export const MAX_IMAGE_EDGE_PX = 12_000;
+export const MAX_IMAGE_PIXELS = 50_000_000;
+
+export class ImageNormalizationError extends Error {}
+
+function readPngDimensions(bytes: Uint8Array): { width: number; height: number } {
+  // PNG: 8-byte signature + 4-byte length + 4-byte "IHDR" + 4-byte width + 4-byte height
+  if (bytes.length < 24) {
+    throw new ImageNormalizationError("Invalid PNG image");
+  }
+  const isIhdr =
+    bytes[12] === 0x49 &&
+    bytes[13] === 0x48 &&
+    bytes[14] === 0x44 &&
+    bytes[15] === 0x52;
+  if (!isIhdr) {
+    throw new ImageNormalizationError("Invalid PNG header");
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return {
+    width: view.getUint32(16, false),
+    height: view.getUint32(20, false),
+  };
+}
+
+function readJpegDimensions(bytes: Uint8Array): { width: number; height: number } {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    throw new ImageNormalizationError("Invalid JPEG image");
+  }
+  let i = 2;
+  while (i < bytes.length) {
+    while (i < bytes.length && bytes[i] === 0xff) i++;
+    if (i >= bytes.length) break;
+    const marker = bytes[i++];
+    if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      continue;
+    }
+    if (marker === 0xd9 || marker === 0xda) {
+      break;
+    }
+    if (i + 2 > bytes.length) break;
+    const segLen = (bytes[i] << 8) | bytes[i + 1];
+    if (segLen < 2 || i + segLen > bytes.length) {
+      throw new ImageNormalizationError("Invalid JPEG segment");
+    }
+    const isSof =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    if (isSof) {
+      if (segLen < 7) {
+        throw new ImageNormalizationError("Invalid JPEG frame header");
+      }
+      const height = (bytes[i + 3] << 8) | bytes[i + 4];
+      const width = (bytes[i + 5] << 8) | bytes[i + 6];
+      return { width, height };
+    }
+    i += segLen;
+  }
+  throw new ImageNormalizationError("Could not read JPEG dimensions");
+}
+
+export function assertValidImageDimensions(width: number, height: number): void {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
+    throw new ImageNormalizationError("Invalid image dimensions");
+  }
+  if (
+    width > MAX_IMAGE_EDGE_PX ||
+    height > MAX_IMAGE_EDGE_PX ||
+    width * height > MAX_IMAGE_PIXELS
+  ) {
+    throw new ImageNormalizationError(
+      `Image dimensions exceed maximum supported size (${MAX_IMAGE_EDGE_PX}px max edge, ${MAX_IMAGE_PIXELS / 1_000_000}MP max)`
+    );
+  }
+}
+
+/**
+ * Normalizes a JPEG or PNG image into a single-page A4 PDF (preserving aspect ratio
+ * and natural orientation with standard printer margins), rejecting absurd pixel dimensions
+ * before decoding to protect server memory.
+ */
+export async function convertImageToPdf(
+  bytes: Uint8Array,
+  mime: "image/jpeg" | "image/png"
+): Promise<Uint8Array> {
+  const dims = mime === "image/png" ? readPngDimensions(bytes) : readJpegDimensions(bytes);
+  assertValidImageDimensions(dims.width, dims.height);
+
+  const doc = await PDFDocument.create();
+  let embedded;
+  try {
+    embedded = mime === "image/jpeg" ? await doc.embedJpg(bytes) : await doc.embedPng(bytes);
+  } catch {
+    throw new ImageNormalizationError("Could not decode uploaded image");
+  }
+
+  assertValidImageDimensions(embedded.width, embedded.height);
+
+  const [a4W, a4H] = sizes.A4;
+  const isLandscape = embedded.width > embedded.height;
+  const [pageW, pageH] = isLandscape ? [a4H, a4W] : [a4W, a4H];
+  const availW = pageW - MARGIN_PT * 2;
+  const availH = pageH - MARGIN_PT * 2;
+  const scale = Math.min(availW / embedded.width, availH / embedded.height);
+  const drawW = embedded.width * scale;
+  const drawH = embedded.height * scale;
+  const x = (pageW - drawW) / 2;
+  const y = (pageH - drawH) / 2;
+
+  const page = doc.addPage([pageW, pageH]);
+  page.drawImage(embedded, { x, y, width: drawW, height: drawH });
+  return doc.save();
+}
+
 export interface SheetPlan {
   cols: number;
   rows: number;
@@ -60,13 +176,22 @@ export function slotCell(slot: number, plan: SheetPlan): [number, number] {
  */
 export async function preparePrintPdf(bytes: Uint8Array, options: PrintOptions): Promise<Uint8Array> {
   const source = await PDFDocument.load(bytes);
+  const pageCount = source.getPageCount();
   const selected = new Set<number>();
   if (options.pageRange) {
-    for (const part of options.pageRange.split(",")) {
-      const [first,last] = part.trim().split("-").map(Number);
-      for(let n=first;n<=(last ?? first);n++) selected.add(n-1);
+    const parts = options.pageRange.split(",");
+    if (parts.length > 200) throw new Error("Invalid page range");
+    for (const part of parts) {
+      const match = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
+      if (!match) throw new Error("Invalid page range");
+      const first = Number(match[1]);
+      const last = Number(match[2] ?? match[1]);
+      if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last > pageCount || last < first) {
+        throw new Error("Invalid page range");
+      }
+      for (let n = first; n <= last; n++) selected.add(n - 1);
     }
-  } else source.getPageIndices().forEach(n=>selected.add(n));
+  } else source.getPageIndices().forEach((n) => selected.add(n));
   const indices = [...selected].sort((a,b)=>a-b);
   if (indices.length === 0 || indices.some((i) => !Number.isInteger(i) || i < 0 || i >= source.getPageCount())) {
     throw new Error("Invalid page range");

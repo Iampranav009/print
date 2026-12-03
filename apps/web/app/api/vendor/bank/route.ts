@@ -46,6 +46,9 @@ export async function PUT(req: NextRequest) {
     .select()
     .single();
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[vendor/bank] PUT failed:", error);
+    return Response.json({ error: "Failed to save bank details" }, { status: 500 });
+  }
   return Response.json({ bank: data });
 }

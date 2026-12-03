@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 const problems = [
   { tab: "Customers argue about the price", problem: "\"The board said ₹2 a page, why am I paying more?\" Price disputes at the counter waste time and goodwill.", title: "The exact price is locked before anyone pays.", solution: "Customers upload their file and pick options on their phone. HIMMER counts the pages and applies the rates you set, then shows one final total. Nothing is added later, so there is nothing to argue about.", tags: ["Your own rates", "Exact page count", "Total shown before payment"] },
@@ -7,7 +7,7 @@ const problems = [
   { tab: "Files arrive over WhatsApp and pendrives", problem: "Every order starts with a transfer: a pendrive, a WhatsApp forward, an email. Files pile up on your PC and land in the wrong folder.", title: "Orders arrive ready to print, straight from the phone.", solution: "Customers scan your shop QR and upload a PDF, JPG or PNG from their phone. The job appears in your dashboard queue and prints from there. No files to receive, rename or hunt for, and none left on your PC afterwards.", tags: ["Scan your QR", "PDF, JPG, PNG", "Files removed after printing"] },
   { tab: "Strangers pick up other people's prints", problem: "A busy counter means pages sit in the tray. Anyone can walk off with a stranger's tax form or exam paper.", title: "Prints only come out when the customer is at the printer.", solution: "Each paid job carries a 4-digit release code shown on the customer's phone. The pages are released at the printer once the customer is standing there, so private documents are not left in the tray.", tags: ["4-digit release code", "No unattended prints"] },
   { tab: "A jam or empty tray means a refund fight", problem: "The printer jams halfway through a paid order. Now there is an unhappy customer, a refund request and a missing amount in your cash drawer.", title: "Failed jobs are refunded for you, automatically.", solution: "If a printer error stops a paid online job, or the job is not printed within 30 minutes, the customer is refunded through Cashfree and the job does not count towards your earnings. Your dashboard shows printer status so you can fix the problem fast.", tags: ["Automatic refunds", "Printer status", "No manual chasing"] },
-  { tab: "I never know what I really earned", problem: "Notes in a diary, a drawer of cash and a bank statement that does not match. Month-end is guesswork.", title: "Every rupee is on one dashboard.", solution: "See today's jobs, pages, online and cash collections, your available balance and your payout history in one place. The 2% platform fee is shown on every payout request before you submit it, so the net amount is never a surprise.", tags: ["Live analytics", "Payout history", "Fee shown upfront"] },
+  { tab: "I never know what I really earned", problem: "Notes in a diary, a drawer of cash and a bank statement that does not match. Month-end is guesswork.", title: "Every rupee is on one dashboard.", solution: "See today's jobs, pages, online and cash collections, your available balance and your payout history in one place. HIMMER currently takes no commission, and every payout request shows its amount before you submit it, so the net is never a surprise.", tags: ["Live analytics", "Payout history", "No commission"] },
 ];
 
 export function ProblemSolver() {
@@ -43,7 +43,7 @@ export function EarningsCalculator() {
   const days = 26;
   const gross = orders * avg * days;
   const onlineGross = (gross * online) / 100;
-  const fee = onlineGross * 0.02;
+  const fee = 0; // commission is 0 for now (see lib/payout-balance.ts)
   const net = gross - fee;
   return (
     <div className="hm-calc hm-reveal" style={{ ["--d" as string]: "100ms" }}>
@@ -57,22 +57,11 @@ export function EarningsCalculator() {
         <div className="hm-calc-lines">
           <div><span>Total collected ({days} days)</span><b>{inr(gross)}</b></div>
           <div><span>Collected online</span><b>{inr(onlineGross)}</b></div>
-          <div><span>HIMMER fee (2% of online)</span><b>− {inr(fee)}</b></div>
+          <div><span>HIMMER commission</span><b>− {inr(fee)}</b></div>
           <div><span>Cash orders fee</span><b>₹0</b></div>
         </div>
         <p className="hm-calc-note">An illustration to help you plan, not a promise of earnings. Your real numbers depend on your customers and your rates. Online earnings reach your bank when you request a payout.</p>
       </div>
     </div>
   );
-}
-
-export function RevealObserver() {
-  useEffect(() => {
-    const els = document.querySelectorAll<HTMLElement>(".hm-reveal");
-    if (!("IntersectionObserver" in window)) { els.forEach((el) => el.classList.add("is-in")); return; }
-    const io = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("is-in"); io.unobserve(e.target); } }), { threshold: 0.12 });
-    els.forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, []);
-  return null;
 }

@@ -1,12 +1,19 @@
 import { getSupabase } from "@/lib/supabase";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { createOrder, isCashfreeProduction } from "@/lib/cashfree";
-import { computePrice } from "@/lib/pricing";
-import type { PrintOptions, Pricing, PrinterCapabilities } from "@printbuddy/shared";
-import { preparePrintPdf } from "@/lib/print-layout";
+import { computePrice, MAX_TOTAL_PAGES } from "@/lib/pricing";
+import { DEFAULT_CAPABILITIES, type PrintOptions, type Pricing, type PrinterCapabilities } from "@printbuddy/shared";
+import { convertImageToPdf, preparePrintPdf } from "@/lib/print-layout";
+import {
+  detectMimeFromMagicBytes,
+  isValidUploadPath,
+  isValidUuid,
+  readCheckedBlobBytes,
+} from "@/lib/upload-security";
 import { PDFDocument } from "pdf-lib";
 import { NextRequest } from "next/server";
 import { scheduleCleanup } from "@/lib/retention";
+import { checkShopAcceptingJobs } from "@/lib/subscription";
 
 const VIRTUAL_SHOP_ID = "00000000-0000-0000-0000-000000000001";
 
@@ -28,17 +35,6 @@ function normalizeOptions(raw: Record<string, unknown>): Partial<PrintOptions> {
     scaling: raw.scaling as PrintOptions["scaling"] | undefined,
     finishings: raw.finishings as string[] | undefined,
   };
-}
-
-function inferMime(path: string | undefined | null): string {
-  const ext = path?.split(".").pop()?.toLowerCase();
-  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
-  if (ext === "png") return "image/png";
-  return "application/pdf";
-}
-
-function generateReleaseCode(): string {
-  return String(Math.floor(1000 + Math.random() * 9000));
 }
 
 function deriveSides(duplex: boolean, duplex_edge: "long" | "short"): string {
@@ -95,31 +91,43 @@ function validateAgainstCapabilities(
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const rawShopId = body.shopId as string | undefined;
-  const filePath = body.filePath as string | undefined;
-  const rawFileMime = body.fileMime as string | undefined;
-  const rawOptions = (body.options ?? {}) as Record<string, unknown>;
+  const authed = await createServerSupabase();
+  const { data: { user } } = await authed.auth.getUser();
+  if (!user) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  const rawShopId = typeof body.shopId === "string" ? body.shopId.trim() : undefined;
+  const filePath = typeof body.filePath === "string" ? body.filePath.trim() : undefined;
+  const rawOptions = (body.options ?? null) as Record<string, unknown> | null;
   const paymentMethod = body.paymentMethod === "cash" ? "cash" : "online";
   const withOrder = paymentMethod === "online" && body.withOrder !== false; // default true — client wants a
                                               // Cashfree order in the same call
 
-  if (!filePath || !rawOptions) {
+  if (!filePath || !rawOptions || typeof rawOptions !== "object") {
     return Response.json({ error: "Missing required fields" }, { status: 400 });
   }
 
   // "virtual" is a shorthand the client uses when the user isn't yet bound
   // to a real shop — route it to the pilot/demo shop.
   const shopId = !rawShopId || rawShopId === "virtual" ? VIRTUAL_SHOP_ID : rawShopId;
+  if (!isValidUuid(shopId)) {
+    return Response.json({ error: "Invalid shopId" }, { status: 400 });
+  }
+  if (!isValidUploadPath(filePath, shopId, user.id)) {
+    return Response.json({ error: "Invalid filePath" }, { status: 400 });
+  }
 
   const options = normalizeOptions(rawOptions);
 
-  // Read the signed-in user (if any) so we can attach user_id to the job for
-  // the History tab. Anonymous walk-up jobs are still allowed for back-compat.
-  const authed = await createServerSupabase();
-  const { data: { user } } = await authed.auth.getUser();
-  const userId = user?.id ?? null;
-  const rawName = body.displayName ?? user?.user_metadata?.full_name ?? user?.user_metadata?.name;
+  const userId = user.id;
+  const rawName = body.displayName ?? user.user_metadata?.full_name ?? user.user_metadata?.name;
   const displayName = typeof rawName === "string"
     ? rawName.trim().split(/\s+/)[0].slice(0, 32) || null
     : null;
@@ -127,13 +135,32 @@ export async function POST(req: NextRequest) {
   const supabase = getSupabase();
   scheduleCleanup();
 
-  const { data: shop } = await supabase
+  const { data: shop, error: shopErr } = await supabase
     .from("shops")
-    .select("cash_payments_enabled")
+    .select("id, status, virtual_mode, cash_payments_enabled, online_payments_enabled")
     .eq("id", shopId)
-    .single();
-  if (paymentMethod === "cash" && !shop?.cash_payments_enabled) {
+    .maybeSingle();
+  if (shopErr || !shop) {
+    return Response.json({ error: "Shop not found" }, { status: 404 });
+  }
+  if (shop.status !== "active") {
+    return Response.json({ error: "This shop is currently paused or inactive." }, { status: 403 });
+  }
+  const accepting = await checkShopAcceptingJobs(supabase, shopId);
+  if (!accepting.accepting) {
+    return Response.json({ error: accepting.reason, code: accepting.code }, { status: 403 });
+  }
+  if (paymentMethod === "cash" && !shop.cash_payments_enabled) {
     return Response.json({ error: "This shop does not accept cash payments." }, { status: 400 });
+  }
+  if (paymentMethod === "online" && shop.online_payments_enabled === false) {
+    return Response.json({ error: "This shop does not accept online payments." }, { status: 400 });
+  }
+  if (shop.virtual_mode && paymentMethod === "online" && isCashfreeProduction()) {
+    return Response.json(
+      { error: "Real-money online payments are disabled while test mode is active." },
+      { status: 403 }
+    );
   }
 
   const { data: pricing, error: pricingErr } = await supabase
@@ -150,10 +177,11 @@ export async function POST(req: NextRequest) {
 
   const { data: printer } = await supabase
     .from("printers")
-    .select("capabilities")
+    .select("capabilities, color_enabled, duplex_enabled")
     .eq("shop_id", shopId)
+    .order("id", { ascending: true })
     .limit(1)
-    .single();
+    .maybeSingle();
 
   const safeOptionsForValidation: PrintOptions = {
     copies: options.copies || 1,
@@ -172,14 +200,20 @@ export async function POST(req: NextRequest) {
     finishings: options.finishings || [],
   };
 
-  if (printer?.capabilities) {
-    const capError = validateAgainstCapabilities(
-      safeOptionsForValidation,
-      printer.capabilities as PrinterCapabilities
-    );
-    if (capError) {
-      return Response.json({ error: capError }, { status: 422 });
-    }
+  if (printer?.color_enabled === false && safeOptionsForValidation.color) {
+    return Response.json({ error: "Color printing is disabled for this shop." }, { status: 422 });
+  }
+  if (printer?.duplex_enabled === false && safeOptionsForValidation.duplex) {
+    return Response.json({ error: "Double-sided printing is disabled for this shop." }, { status: 422 });
+  }
+
+  const effectiveCapabilities = (printer?.capabilities as PrinterCapabilities | null) ?? DEFAULT_CAPABILITIES;
+  const capError = validateAgainstCapabilities(
+    safeOptionsForValidation,
+    effectiveCapabilities
+  );
+  if (capError) {
+    return Response.json({ error: capError }, { status: 422 });
   }
 
   const { data: fileData, error: fileErr } = await supabase.storage
@@ -190,15 +224,45 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "File not found in storage" }, { status: 404 });
   }
 
-  let totalPages: number;
-  const mime = rawFileMime || inferMime(filePath);
+  const readRes = await readCheckedBlobBytes(fileData);
+  if (!readRes.ok) {
+    return Response.json({ error: readRes.error }, { status: readRes.status });
+  }
 
+  const mime = detectMimeFromMagicBytes(readRes.bytes);
+  if (!mime) {
+    return Response.json(
+      { error: "Unsupported file format. Only PDF, JPG, and PNG are allowed." },
+      { status: 415 }
+    );
+  }
+
+  let pdfBytes: Uint8Array;
   if (mime === "application/pdf") {
-    const arrayBuf = await fileData.arrayBuffer();
-    const pdf = await PDFDocument.load(arrayBuf, { ignoreEncryption: true });
-    totalPages = pdf.getPageCount();
+    pdfBytes = readRes.bytes;
   } else {
-    totalPages = 1;
+    try {
+      pdfBytes = await convertImageToPdf(readRes.bytes, mime);
+    } catch (err) {
+      return Response.json(
+        { error: err instanceof Error ? err.message : "Could not process uploaded image" },
+        { status: 422 }
+      );
+    }
+  }
+
+  let totalPages: number;
+  try {
+    const pdf = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    totalPages = pdf.getPageCount();
+  } catch {
+    return Response.json({ error: "Could not read PDF" }, { status: 422 });
+  }
+  if (totalPages > MAX_TOTAL_PAGES) {
+    return Response.json(
+      { error: `This document has ${totalPages} pages. The maximum is ${MAX_TOTAL_PAGES} pages per print job.` },
+      { status: 422 }
+    );
   }
 
   const safeOptions = safeOptionsForValidation;
@@ -206,24 +270,21 @@ export async function POST(req: NextRequest) {
   let breakdown;
   try { breakdown = computePrice(pricing as Pricing, safeOptions, totalPages); }
   catch (error) { return Response.json({error: error instanceof Error ? error.message : "Invalid print options"}, {status:400}); }
-  let printPath = filePath;
-  if (mime === "application/pdf") {
-    try {
-      const prepared = await preparePrintPdf(new Uint8Array(await fileData.arrayBuffer()), safeOptions);
-      printPath = `${shopId}/${crypto.randomUUID()}.layout.pdf`;
-      const {error: uploadError} = await supabase.storage.from("documents").upload(printPath, prepared, {contentType:"application/pdf"});
-      if(uploadError) throw uploadError;
-    } catch { return Response.json({error:"Could not prepare the selected print layout"}, {status:422}); }
-  }
 
-  const releaseCode = generateReleaseCode();
+  let printPath: string;
+  try {
+    const prepared = await preparePrintPdf(pdfBytes, safeOptions);
+    printPath = `${shopId}/${userId}/${crypto.randomUUID()}.layout.pdf`;
+    const {error: uploadError} = await supabase.storage.from("documents").upload(printPath, prepared, {contentType:"application/pdf"});
+    if(uploadError) throw uploadError;
+  } catch { return Response.json({error:"Could not prepare the selected print layout"}, {status:422}); }
 
   const jobPayload = {
       shop_id: shopId,
       user_id: userId,
       display_name: displayName,
       file_path: printPath,
-      file_mime: mime,
+      file_mime: "application/pdf",
       pages: breakdown.selected_pages,
       copies: safeOptions.copies,
       color: safeOptions.color,
@@ -243,21 +304,23 @@ export async function POST(req: NextRequest) {
       price_paise: breakdown.price_paise,
       status: paymentMethod === "cash" ? "awaiting_payment" : "priced",
       payment_method: paymentMethod,
-      release_code: releaseCode,
+      is_virtual: !!shop.virtual_mode,
     };
   let { data: job, error: jobErr } = await supabase
     .from("print_jobs").insert(jobPayload).select("id").single();
   if (["42703", "PGRST204"].includes(jobErr?.code ?? "")) {
-    const { display_name: _notYetMigrated, ...legacyPayload } = jobPayload;
+    const { display_name: _notYetMigrated, is_virtual: _virtualNotMigrated, ...legacyPayload } = jobPayload;
     void _notYetMigrated;
+    void _virtualNotMigrated;
     const fallback = await supabase.from("print_jobs").insert(legacyPayload).select("id").single();
     job = fallback.data;
     jobErr = fallback.error;
   }
 
   if (jobErr || !job) {
-    if (printPath !== filePath) await supabase.storage.from("documents").remove([printPath!]);
-    return Response.json({ error: "Failed to create job", detail: jobErr?.message, code: jobErr?.code }, { status: 500 });
+    console.error("[jobs] insert failed", jobErr);
+    if (printPath !== filePath) await supabase.storage.from("documents").remove([printPath]);
+    return Response.json({ error: "Failed to create job" }, { status: 500 });
   }
 
   if (paymentMethod === "cash") {
@@ -271,6 +334,14 @@ export async function POST(req: NextRequest) {
       await supabase.from("print_jobs").delete().eq("id", job.id);
       if (printPath !== filePath) await supabase.storage.from("documents").remove([printPath]);
       return Response.json({ error: "Could not start cash payment confirmation" }, { status: 500 });
+    }
+  }
+
+  // Remove the original raw upload once the print_jobs row points to the .layout.pdf
+  if (printPath !== filePath) {
+    const { error: removeOrigErr } = await supabase.storage.from("documents").remove([filePath]);
+    if (removeOrigErr) {
+      console.error("[jobs] failed to delete original raw upload", { filePath, removeOrigErr });
     }
   }
 
@@ -296,7 +367,7 @@ export async function POST(req: NextRequest) {
             : undefined,
       });
 
-      await supabase
+      const { error: jobOrderUpdateErr } = await supabase
         .from("print_jobs")
         .update({
           razorpay_order_id: order.orderId,
@@ -305,21 +376,28 @@ export async function POST(req: NextRequest) {
         })
         .eq("id", job.id);
 
-      await supabase.from("payments").insert({
-        print_job_id: job.id,
-        razorpay_order_id: order.orderId,
-        amount_paise: breakdown.price_paise,
-        status: "pending",
-        payment_method: "online",
-      });
+      const { error: paymentUpsertErr } = await supabase.from("payments").upsert(
+        {
+          print_job_id: job.id,
+          razorpay_order_id: order.orderId,
+          amount_paise: breakdown.price_paise,
+          status: "pending",
+          payment_method: "online",
+        },
+        { onConflict: "print_job_id" }
+      );
 
-      orderResult = {
-        orderId: order.orderId,
-        paymentSessionId: order.paymentSessionId,
-        cashfreeMode: isCashfreeProduction() ? "production" : "sandbox",
-        amount: breakdown.price_paise,
-        currency: "INR",
-      };
+      if (jobOrderUpdateErr || paymentUpsertErr) {
+        console.error("[jobs] order DB sync failed", { jobOrderUpdateErr, paymentUpsertErr });
+      } else {
+        orderResult = {
+          orderId: order.orderId,
+          paymentSessionId: order.paymentSessionId,
+          cashfreeMode: isCashfreeProduction() ? "production" : "sandbox",
+          amount: breakdown.price_paise,
+          currency: "INR",
+        };
+      }
     } catch (err) {
       console.error("[jobs] order create failed", err);
       // Job was still created — client can retry via /api/jobs/:id/pay
@@ -332,7 +410,6 @@ export async function POST(req: NextRequest) {
     totalPages,
     pricePaise: breakdown.price_paise,
     breakdown,
-    releaseCode,
     paymentMethod,
     ...(orderResult ?? {}),
   });

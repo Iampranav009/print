@@ -21,7 +21,7 @@ export async function GET() {
     .from("print_jobs")
     .select(
       `id, shop_id, status, price_paise, pages, copies, color, paper,
-       duplex, orientation, release_code, file_path,
+       duplex, orientation, file_path,
        file_mime, created_at, updated_at,
        shops:shop_id ( name, location )`
     )
@@ -30,7 +30,8 @@ export async function GET() {
     .limit(50);
 
   if (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    console.error("[history] query failed:", error);
+    return Response.json({ error: "Failed to load history" }, { status: 500 });
   }
 
   const jobs = (data ?? []).map((row) => {
@@ -49,7 +50,6 @@ export async function GET() {
       paper: row.paper,
       duplex: row.duplex,
       orientation: row.orientation,
-      release_code: row.release_code,
       file_name: filename,
       file_mime: row.file_mime,
       created_at: row.created_at,

@@ -4,7 +4,6 @@ import { ProfileClient } from "./profile-client";
 
 interface UserJobRow {
   id: string;
-  price_paise: number;
   status: string;
   shop_id: string;
   shops: { name: string } | null;
@@ -24,14 +23,15 @@ export default async function ProfilePage() {
       .from("print_jobs")
       .select(`
         id,
-        price_paise,
         status,
         shop_id,
         shops (
           name
         )
       `)
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(500);
 
     if (userJobsData && userJobsData.length > 0) {
       const userJobs = userJobsData as unknown as UserJobRow[];

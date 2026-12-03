@@ -9,6 +9,7 @@ import { getSupabase } from "@/lib/supabase";
 import {
   KIOSK_BROADCAST_EVENT,
   kioskChannelName,
+  sanitizeKioskEvent,
   type KioskEvent,
 } from "@/lib/kiosk-events";
 
@@ -40,7 +41,7 @@ export async function broadcastToKiosk(
     await channel.send({
       type: "broadcast",
       event: KIOSK_BROADCAST_EVENT,
-      payload: event,
+      payload: sanitizeKioskEvent(event),
     });
 
     // Best-effort cleanup — don't wait on the socket close.

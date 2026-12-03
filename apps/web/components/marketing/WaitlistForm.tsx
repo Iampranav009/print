@@ -9,19 +9,23 @@ export default function WaitlistForm() {
     e.preventDefault();
     setStatus("loading");
     const fd = new FormData(e.currentTarget);
-    const res = await fetch("/api/waitlist", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(Object.fromEntries(fd)),
-    });
-    setStatus(res.ok ? "done" : "error");
+    try {
+      const res = await fetch("/api/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(fd)),
+      });
+      setStatus(res.ok ? "done" : "error");
+    } catch {
+      setStatus("error");
+    }
   }
 
   if (status === "done") {
     return (
       <div className="hm-waitlist-thanks">
-        <h3>You're on the list.</h3>
-        <p>We'll reach out to get your shop set up. Keep an eye on your inbox.</p>
+        <h3>You&apos;re on the list.</h3>
+        <p>We&apos;ll reach out to get your shop set up. Keep an eye on your inbox.</p>
       </div>
     );
   }

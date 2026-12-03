@@ -12,6 +12,7 @@ import { NextRequest } from "next/server";
 import { randomBytes, createHash } from "crypto";
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
+import { isValidUuid, safeParseJson } from "@/lib/upload-security";
 
 function generateToken(): { raw: string; hash: string } {
   const raw = randomBytes(24).toString("base64url");
@@ -24,6 +25,9 @@ export async function GET(req: NextRequest) {
 
   const supabase = getSupabase();
   const shopIdFilter = req.nextUrl.searchParams.get("shopId");
+  if (shopIdFilter && !isValidUuid(shopIdFilter)) {
+    return Response.json({ error: "Invalid shopId" }, { status: 400 });
+  }
 
   let query = supabase
     .from("vendor_invites")
@@ -33,7 +37,10 @@ export async function GET(req: NextRequest) {
   if (shopIdFilter) query = query.eq("shop_id", shopIdFilter);
 
   const { data, error } = await query;
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[admin/invites] GET failed:", error);
+    return Response.json({ error: "Failed to load invites" }, { status: 500 });
+  }
   return Response.json({ invites: data ?? [] });
 }
 
@@ -50,9 +57,15 @@ export async function POST(req: NextRequest) {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
-  const body = (await req.json()) as CreateBody;
+  const parsed = await safeParseJson<CreateBody>(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
-  if (!body.shop_id && !body.new_shop?.name?.trim()) {
+  if (body.shop_id !== undefined && !isValidUuid(body.shop_id)) {
+    return Response.json({ error: "Invalid shop_id" }, { status: 400 });
+  }
+
+  if (!body.shop_id && (!body.new_shop?.name || typeof body.new_shop.name !== "string" || !body.new_shop.name.trim())) {
     return Response.json(
       { error: "Either shop_id or new_shop.name is required" },
       { status: 400 }
@@ -91,8 +104,9 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (shopErr || !created) {
+      console.error("[admin/invites] shop create failed:", shopErr);
       return Response.json(
-        { error: `Could not create shop: ${shopErr?.message ?? "unknown error"}` },
+        { error: "Could not create shop" },
         { status: 500 }
       );
     }
@@ -109,11 +123,14 @@ export async function POST(req: NextRequest) {
     .insert({
       token: tokenHash,
       shop_id: shopId,
-      email: body.email?.trim().toLowerCase() || null,
+      email: typeof body.email === "string" ? body.email.trim().toLowerCase() || null : null,
     })
     .select()
     .single();
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[admin/invites] insert failed:", error);
+    return Response.json({ error: "Failed to create invite" }, { status: 500 });
+  }
 
   const origin = req.nextUrl.origin;
   const claimUrl = `${origin}/vendor/claim?token=${encodeURIComponent(rawToken)}`;

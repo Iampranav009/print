@@ -1,17 +1,22 @@
 // POST /api/uploads/page-count — count pages in an already-uploaded file.
-// Accepts { filePath, mime } (original) or { path, mime? } (new mobile app).
-// If mime is missing we sniff by extension so callers can pass just `path`.
+// Accepts { filePath } or { path }. Ignores client-supplied MIME and derives
+// file type strictly from magic bytes (%PDF-, JPEG, PNG).
 
 import { getSupabase } from "@/lib/supabase";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
+import {
+  detectMimeFromMagicBytes,
+  isValidUploadPath,
+  readCheckedBlobBytes,
+} from "@/lib/upload-security";
+import { convertImageToPdf } from "@/lib/print-layout";
+import { MAX_TOTAL_PAGES } from "@/lib/pricing";
 import { PDFDocument } from "pdf-lib";
 import { NextRequest } from "next/server";
 
 interface Body {
   filePath?: string;
   path?: string;
-  mime?: string;
-  mimeType?: string;
 }
 
 export async function POST(req: NextRequest) {
@@ -19,25 +24,21 @@ export async function POST(req: NextRequest) {
   const { data: { user } } = await authed.auth.getUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = (await req.json()) as Body;
-  const filePath = body.filePath ?? body.path;
-  let mime = body.mime ?? body.mimeType;
+  let body: Body;
+  try {
+    body = (await req.json()) as Body;
+  } catch {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
+  const filePath = typeof (body.filePath ?? body.path) === "string"
+    ? (body.filePath ?? body.path)!.trim()
+    : "";
   if (!filePath) {
     return Response.json({ error: "Missing filePath" }, { status: 400 });
   }
-
-  // If the caller didn't send a mime, infer from extension.
-  if (!mime) {
-    const ext = filePath.split(".").pop()?.toLowerCase();
-    if (ext === "pdf") mime = "application/pdf";
-    else if (ext === "jpg" || ext === "jpeg") mime = "image/jpeg";
-    else if (ext === "png") mime = "image/png";
-  }
-
-  // Non-PDFs are one page.
-  if (!mime?.includes("pdf")) {
-    return Response.json({ pageCount: 1 });
+  if (!isValidUploadPath(filePath, undefined, user.id)) {
+    return Response.json({ error: "Invalid filePath" }, { status: 400 });
   }
 
   const supabase = getSupabase();
@@ -49,10 +50,43 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "File not found" }, { status: 404 });
   }
 
+  const readRes = await readCheckedBlobBytes(fileData);
+  if (!readRes.ok) {
+    return Response.json({ error: readRes.error }, { status: readRes.status });
+  }
+
+  const mime = detectMimeFromMagicBytes(readRes.bytes);
+  if (!mime) {
+    return Response.json(
+      { error: "Unsupported file format. Only PDF, JPG, and PNG are allowed." },
+      { status: 415 }
+    );
+  }
+
+  let pdfBytes: Uint8Array;
+  if (mime === "application/pdf") {
+    pdfBytes = readRes.bytes;
+  } else {
+    try {
+      pdfBytes = await convertImageToPdf(readRes.bytes, mime);
+    } catch (err) {
+      return Response.json(
+        { error: err instanceof Error ? err.message : "Could not process uploaded image" },
+        { status: 422 }
+      );
+    }
+  }
+
   try {
-    const arrayBuf = await fileData.arrayBuffer();
-    const pdf = await PDFDocument.load(arrayBuf, { ignoreEncryption: true });
-    return Response.json({ pageCount: pdf.getPageCount() });
+    const pdf = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    const pageCount = pdf.getPageCount();
+    if (pageCount > MAX_TOTAL_PAGES) {
+      return Response.json(
+        { error: `This document has ${pageCount} pages. The maximum is ${MAX_TOTAL_PAGES} pages per print job; please split it into smaller files.` },
+        { status: 422 }
+      );
+    }
+    return Response.json({ pageCount, mime });
   } catch {
     return Response.json({ error: "Could not read PDF" }, { status: 422 });
   }

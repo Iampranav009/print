@@ -15,9 +15,23 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const userLat = parseFloat(searchParams.get("lat") ?? "");
-  const userLng = parseFloat(searchParams.get("lng") ?? "");
-  const radiusKm = parseFloat(searchParams.get("radius") ?? "50");
+  const rawLat = searchParams.get("lat");
+  const rawLng = searchParams.get("lng");
+  const rawRadius = searchParams.get("radius");
+
+  const userLat = rawLat !== null && rawLat !== "" ? Number(rawLat) : NaN;
+  const userLng = rawLng !== null && rawLng !== "" ? Number(rawLng) : NaN;
+  const radiusKm = rawRadius !== null && rawRadius !== "" ? Number(rawRadius) : 50;
+
+  if (
+    (rawLat !== null && rawLat !== "" && (!Number.isFinite(userLat) || userLat < -90 || userLat > 90)) ||
+    (rawLng !== null && rawLng !== "" && (!Number.isFinite(userLng) || userLng < -180 || userLng > 180)) ||
+    !Number.isFinite(radiusKm) ||
+    radiusKm < 0.1 ||
+    radiusKm > 500
+  ) {
+    return Response.json({ error: "Invalid coordinates or radius" }, { status: 400 });
+  }
 
   const supabase = getSupabase();
 

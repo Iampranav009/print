@@ -1,14 +1,14 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Download, ExternalLink, AlertCircle, Printer, RefreshCw } from "lucide-react";
 import { StatTile } from "@/components/vendor/StatTile";
 import { StatusPill } from "@/components/StatusPill";
 import type { JobStatus } from "@/components/StatusPill";
-import { createClient } from "@/lib/supabase/client";
 import { JobErrorLog } from "@/components/vendor/JobErrorLog";
 import { VendorPrintQueue } from "@/components/vendor/VendorPrintQueue";
+import { usePolling } from "@/components/vendor/usePolling";
 
 type SummaryStats = {
   total_prints: number;
@@ -68,45 +68,51 @@ export default function VendorOverviewPage() {
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
   const [vendorData, setVendorData] = useState<VendorMeResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [liveJobs, setLiveJobs] = useState(0);
   const [releasingJobId, setReleasingJobId] = useState<string | null>(null);
+  const [releaseError, setReleaseError] = useState<string | null>(null);
   const [refreshingKiosk, setRefreshingKiosk] = useState(false);
   const [kioskRefreshMessage, setKioskRefreshMessage] = useState("");
   const qrRef = useRef<SVGSVGElement>(null);
 
   const handleReleaseJob = async (jobId: string) => {
     setReleasingJobId(jobId);
+    setReleaseError(null);
     try {
-      const res = await fetch(`/api/jobs/${jobId}/release`, { method: "POST" });
-      if (res.ok) {
-        await fetchData();
+      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/release`, { method: "POST" });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setReleaseError(json.error || "Could not release this job. Please refresh and try again.");
+        return;
       }
+      await fetchData();
     } catch {
-      // ignore
+      setReleaseError("Network error while releasing job. Please try again.");
     } finally {
       setReleasingJobId(null);
     }
   };
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (signal?: AbortSignal) => {
     try {
       const [analyticsRes, meRes] = await Promise.all([
-        fetch("/api/vendor/analytics?period=day", { cache: "no-store" }),
-        fetch("/api/vendor/me", { cache: "no-store" }),
+        fetch("/api/vendor/analytics?period=day", { cache: "no-store", signal }),
+        fetch("/api/vendor/me", { cache: "no-store", signal }),
       ]);
-      if (analyticsRes.ok) setAnalytics(await analyticsRes.json());
-      if (meRes.ok) setVendorData(await meRes.json());
+      if (!analyticsRes.ok || !meRes.ok) throw new Error("load failed");
+      setAnalytics(await analyticsRes.json());
+      setVendorData(await meRes.json());
+      setLoadError("");
     } catch {
-      // swallow
+      if (signal?.aborted) return;
+      setLoadError("Could not load your dashboard. Showing the last data we have.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 30_000);
-    return () => clearInterval(interval);
-  }, [fetchData]);
+  usePolling(fetchData, 30_000);
 
   const shopId = vendorData?.shop?.id ?? "";
 
@@ -127,31 +133,6 @@ export default function VendorOverviewPage() {
       setRefreshingKiosk(false);
     }
   };
-
-  // Supabase Realtime subscription on print_jobs filtered by shop_id
-  useEffect(() => {
-    if (!shopId) return;
-    const supabase = createClient();
-    const channel = supabase
-      .channel(`vendor-overview-jobs-${shopId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "print_jobs",
-          filter: `shop_id=eq.${shopId}`,
-        },
-        () => {
-          fetchData();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [shopId, fetchData]);
 
   const downloadQR = () => {
     const svg = qrRef.current;
@@ -321,7 +302,7 @@ export default function VendorOverviewPage() {
         // Download
         const a = document.createElement("a");
         a.href = canvas.toDataURL("image/png");
-        a.download = `printbuddy-qr-${vendorData?.shop?.id ?? "shop"}-A4.png`;
+        a.download = `himmer-qr-${vendorData?.shop?.id ?? "shop"}-A4.png`;
         a.click();
       };
       qrImg.src = qrDataUrl;
@@ -369,9 +350,6 @@ export default function VendorOverviewPage() {
   const summary = analytics?.summary;
   const lifetime = analytics?.lifetime;
   const recent = analytics?.recent ?? [];
-  const liveJobs = recent.filter((job) =>
-    ["dispatched", "printing", "awaiting_release"].includes(job.status)
-  ).length;
 
   if (loading) {
     return (
@@ -392,6 +370,12 @@ export default function VendorOverviewPage() {
 
   return (
     <div className="space-y-6">
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{loadError}</span>
+          <button type="button" onClick={() => void fetchData()} className="rounded-lg border border-red-200 bg-white px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100">Retry</button>
+        </div>
+      )}
       {/* Stat tiles */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <StatTile
@@ -436,7 +420,7 @@ export default function VendorOverviewPage() {
         <StatTile
           label="Live jobs"
           value={liveJobs.toString()}
-          subline="dispatched · printing · ready"
+          subline="in the print queue"
         />
       </div>
 
@@ -468,12 +452,17 @@ export default function VendorOverviewPage() {
         </div>
       )}
 
-      {shopId && <VendorPrintQueue shopId={shopId} />}
+      {shopId && <VendorPrintQueue onCount={setLiveJobs} />}
 
       {/* Recent jobs */}
       <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 overflow-hidden">
-        <div className="px-6 py-4 border-b border-zinc-100">
+        <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between gap-4">
           <h2 className="text-lg font-semibold text-zinc-900">Recent jobs</h2>
+          {releaseError && (
+            <p role="alert" className="text-xs font-medium text-red-600">
+              {releaseError}
+            </p>
+          )}
         </div>
         {recent.length === 0 ? (
           <div className="flex flex-col items-center gap-4 py-14 px-6 text-center">

@@ -6,9 +6,13 @@ import {
   Lock, MonitorCheck, Plus, Printer, QrCode, ShieldCheck, SlidersHorizontal, Trash2, Undo2, Wallet, Wifi, WifiOff,
 } from "lucide-react";
 import { SiteHeader, SiteFooter } from "./SiteChrome";
+import { ShareButton } from "./ShareButton";
 import WaitlistForm from "./WaitlistForm";
 import { vendorFaqs } from "./faq-data";
-import { EarningsCalculator, ProblemSolver, RevealObserver } from "./VendorInteractive";
+import { EarningsCalculator, ProblemSolver } from "./VendorInteractive";
+import { RevealObserver } from "./RevealObserver";
+import { PLAN_LIST, TRIAL_DAYS } from "@/lib/plans";
+import { formatInr } from "@/components/subscriptions/subscription-ui";
 
 const install = [
   ["Tell us about your shop", "Fill in the short form below. Our team reaches out and guides your onboarding.", ["Free", "Team-guided"]],
@@ -64,12 +68,12 @@ export function VendorHomepage() {
           <p className="hp-lead">Turn the PC and printer you already have into a self-serve print point. Customers upload and pay from their phone. You just print.</p>
           <div className="hp-actions">
             <Link href="#waitlist" className="hp-cta">Connect my shop <span><ArrowUpRight size={20} strokeWidth={2.4} /></span></Link>
-            <Link href="/vendor/login" className="hp-link">Partner sign in <ArrowRight size={18} /></Link>
+            <Link prefetch={false} href="/vendor/login" className="hp-link">Partner sign in <ArrowRight size={18} /></Link>
           </div>
-          <ul className="hp-checks"><li><i><Check size={13} strokeWidth={3.2} /></i>No new hardware</li><li><i><Check size={13} strokeWidth={3.2} /></i>Free to join</li><li><i><Check size={13} strokeWidth={3.2} /></i>No subscription</li></ul>
+          <ul className="hp-checks"><li><i><Check size={13} strokeWidth={3.2} /></i>No new hardware</li><li><i><Check size={13} strokeWidth={3.2} /></i>Free to join</li><li><i><Check size={13} strokeWidth={3.2} /></i>{TRIAL_DAYS}-day free trial</li></ul>
         </div>
         <figure className="hp-visual">
-          <Image src="/images/brand/himmer-print-flow.png" alt="A phone scanning a shop QR code next to a printer" width={1344} height={768} priority sizes="(max-width: 900px) 100vw, 50vw" />
+          <Image src="/images/brand/himmer-print-flow.webp" alt="A phone scanning a shop QR code next to a printer" width={1344} height={752} priority sizes="(max-width: 900px) 100vw, 50vw" />
           <div className="hp-chip hp-chip-a" aria-hidden="true"><span className="hp-chip-ico"><IndianRupee size={16} /></span><span><strong>New order paid</strong><small>UPI · confirmed</small></span></div>
           <div className="hp-chip hp-chip-b" aria-hidden="true"><span className="hp-chip-ico"><Banknote size={16} /></span><span><strong>Payout ready</strong><small>Request anytime</small></span></div>
           <figcaption><span className="hp-cap-ico"><Printer size={22} /></span><span><strong>Your shop. Now connected.</strong><small>Existing PC, existing printer, one QR.</small></span></figcaption>
@@ -106,18 +110,19 @@ export function VendorHomepage() {
     </section>
 
     <section id="pricing" className="hp-section hm-wrap">
-      <R><div className="hp-head"><p className="hp-eyebrow"><span /> PRICING</p><h2>One simple deal.<br />No subscription.</h2></div></R>
-      <div className="hm-plans">
-        <R><div className="hm-plan main"><span className="hm-plan-badge">AVAILABLE NOW</span><h3>Partner</h3><div className="hm-plan-price"><b>₹0</b><span>to join · ₹0 per month</span></div><p className="hm-plan-sub">A flat 2% platform fee on online payments only. Cash orders carry no fee.</p><ul className="hm-check-list"><li><Check size={18}/> No setup fee, no subscription</li><li><Check size={18}/> Live queue, analytics, payout history</li><li><Check size={18}/> Automatic refunds on failed prints</li><li><Check size={18}/> Print Agent for Windows and Raspberry Pi</li></ul><Link href="#waitlist" className="hp-cta hp-cta-light">Connect my shop <span><ArrowUpRight size={20} strokeWidth={2.4} /></span></Link></div></R>
-        <R d={120}><div className="hm-plan"><span className="hm-plan-badge">PLANNED</span><h3>Pro</h3><div className="hm-plan-price"><b>Later</b></div><p className="hm-plan-sub">Not launched yet. We are exploring options for busy shops and want your input.</p><ul className="hm-check-list"><li><Check size={18}/> Priority support</li><li><Check size={18}/> Multi-printer setups</li><li><Check size={18}/> Deeper analytics</li></ul><Link href="#waitlist" className="hp-link">Tell us what you need <ArrowRight size={18}/></Link></div></R>
+      <R><div className="hp-head"><p className="hp-eyebrow"><span /> PRICING</p><h2>Start free for 7 days.<br />Then pick a plan.</h2></div></R>
+      <div className="hm-plans hm-plans-3">
+        <R><div className="hm-plan main"><span className="hm-plan-badge">NO PAYMENT NEEDED</span><h3>Free trial</h3><div className="hm-plan-price"><b>₹0</b><span>for {TRIAL_DAYS} days</span></div><p className="hm-plan-sub">Full Pro access for {TRIAL_DAYS} days. Start it with one tap after you sign in. No card, no set-up fee.</p><ul className="hm-check-list"><li><Check size={18}/> Unlimited prints during the trial</li><li><Check size={18}/> Live queue, analytics, payout history</li><li><Check size={18}/> Print Agent for Windows and Raspberry Pi</li></ul><Link href="#waitlist" className="hp-cta hp-cta-light">Connect my shop <span><ArrowUpRight size={20} strokeWidth={2.4} /></span></Link></div></R>
+        {PLAN_LIST.map((plan, i) => <R key={plan.id} d={(i + 1) * 120}><div className="hm-plan"><span className="hm-plan-badge">{plan.quota === null ? "UNLIMITED" : `${plan.quota.toLocaleString("en-IN")} PRINTS`}</span><h3>{plan.name}</h3><div className="hm-plan-price"><b>{formatInr(plan.price_paise)}</b><span>per month</span></div><p className="hm-plan-sub">{plan.quota === null ? "No limit on prints." : `Up to ${plan.quota.toLocaleString("en-IN")} prints every month.`} A print is one paid print job.</p><ul className="hm-check-list">{plan.benefits.map((b) => <li key={b}><Check size={18}/> {b}</li>)}</ul><Link href="#waitlist" className="hp-link">Start with the free trial <ArrowRight size={18}/></Link></div></R>)}
       </div>
-      <R><div className="hm-reassure"><span><CheckCircle2 size={18}/> Customers pay only your rates</span><span><CheckCircle2 size={18}/> Payouts need verified details</span><span><CheckCircle2 size={18}/> Fee shown on every payout request</span></div></R>
+      <R><div className="hm-reassure"><span><CheckCircle2 size={18}/> No payment to start the trial</span><span><CheckCircle2 size={18}/> Choose Plus or Pro when it ends</span><span><CheckCircle2 size={18}/> Each plan runs for 30 days</span></div></R>
+      <R><p className="hm-pricing-faq"><strong>Do I need a card for the trial?</strong> No. You get full Pro access for {TRIAL_DAYS} days, and a reminder shows in your dashboard before it ends so you can choose Plus or Pro.</p></R>
     </section>
 
     <section id="trust" className="hp-section hm-wrap">
       <R><div className="hp-head"><p className="hp-eyebrow"><span /> BUILT TO BE TRUSTED</p><h2>Secure by design.</h2></div></R>
       <ol className="hp-steps hp-steps-3">{trust.map(([Icon, title, text], i) => <li key={title} className="hm-reveal" style={{ ["--d" as string]: `${i * 80}ms` }}><span className="hp-tile"><Icon size={26} strokeWidth={2} /></span><h3>{title}</h3><p>{text}</p></li>)}</ol>
-      <R><p className="hp-fine">Read the <Link href="/vendor/terms">Partner Agreement</Link> and <Link href="/vendor/privacy">Partner Privacy Policy</Link>.</p></R>
+      <R><div className="hp-fine flex flex-wrap items-center justify-between gap-4"><span>Read the <Link href="/vendor/terms">Partner Agreement</Link> and <Link href="/vendor/privacy">Partner Privacy Policy</Link>.</span><ShareButton title="HIMMER for Print Shops" text="Turn your shop PC and printer into a self-serve print point with HIMMER. Free to join." url={`${process.env.NEXT_PUBLIC_APP_URL || "https://www.himmer.in"}/for-vendors`} label="Share with another shop" /></div></R>
     </section>
 
     <section id="waitlist" className="hm-wrap hp-join-wrap">

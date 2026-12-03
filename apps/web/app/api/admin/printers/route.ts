@@ -2,7 +2,6 @@
 // admins can see them on a map. Includes agent-online status + lifetime prints
 // so a marker can carry a quick summary.
 
-import { NextRequest } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
 
@@ -15,7 +14,7 @@ const PAID_STATUSES = [
   "printed",
 ];
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
@@ -25,7 +24,10 @@ export async function GET(_req: NextRequest) {
     .from("shops")
     .select("id, name, location, latitude, longitude, status, virtual_mode, owner_id, created_at")
     .order("created_at", { ascending: false });
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[admin/printers] GET failed:", error);
+    return Response.json({ error: "Failed to load printers" }, { status: 500 });
+  }
 
   const shopIds = (shops ?? []).map((s) => s.id as string);
 

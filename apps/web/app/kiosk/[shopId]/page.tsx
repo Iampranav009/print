@@ -22,6 +22,7 @@ interface ShopDetails {
 interface PrinterStatus {
   mode: "test" | "real";
   online: boolean;
+  status?: string | null;
   last_seen_at: string | null;
   connection_type: "wifi" | "usb" | "network" | null;
 }
@@ -31,7 +32,6 @@ interface DbJob {
   shop_id: string;
   status: JobStatus;
   price_paise?: number;
-  release_code: string | null;
   file_path?: string | null;
   file_name?: string | null;
   display_name?: string | null;
@@ -154,7 +154,6 @@ export default function KioskPage({
       shop_id: j.shop_id,
       status: j.status,
       price_paise: j.price_paise,
-      release_code: j.release_code,
       file_name: j.file_path || j.file_name ? extractFileName(j.file_path || j.file_name) : undefined,
       display_name: j.display_name || "Customer",
       created_at: j.created_at,
@@ -275,7 +274,6 @@ export default function KioskPage({
           completionCountdownRef.current = true;
           setActiveJob({
             ...justPrinted,
-            release_code: null,
             file_name: justPrinted.file_name || undefined,
             display_name: justPrinted.display_name || "Customer",
           });
@@ -326,7 +324,6 @@ export default function KioskPage({
             clearReturnCountdown();
             setLiveActivity({
               kind: "uploading",
-              fileName: evt.fileName,
               fileCount: evt.fileCount,
               percent: 0,
             });
@@ -337,7 +334,7 @@ export default function KioskPage({
             setLiveActivity((prev) =>
               prev && prev.kind === "uploading"
                 ? { ...prev, percent: evt.percent }
-                : { kind: "uploading", fileName: "Document", fileCount: 1, percent: evt.percent }
+                : { kind: "uploading", fileCount: 1, percent: evt.percent }
             );
             break;
 
@@ -348,19 +345,15 @@ export default function KioskPage({
             // reappear mid-flow.
             setLiveActivity((prev) =>
               prev && prev.kind === "uploading"
-                ? { ...prev, percent: 100, fileName: evt.fileName }
-                : { kind: "uploading", fileName: evt.fileName, fileCount: 1, percent: 100 }
+                ? { ...prev, percent: 100 }
+                : { kind: "uploading", fileCount: 1, percent: 100 }
             );
             showToast("success", `Upload complete — ${evt.pageCount} page${evt.pageCount !== 1 ? "s" : ""}`);
             break;
 
           case "checkout:opened":
             if (readyJobsRef.current > 0) break;
-            setLiveActivity({
-              kind: "checkout",
-              fileName: evt.fileName,
-              amountPaise: evt.amountPaise,
-            });
+            setLiveActivity({ kind: "checkout" });
             break;
 
           case "checkout:dismissed":
@@ -380,9 +373,6 @@ export default function KioskPage({
               id: evt.jobId,
               shop_id: shopId,
               status: "dispatched",
-              price_paise: evt.amountPaise,
-              release_code: null,
-              file_name: evt.fileName,
               created_at: evt.sentAt,
               updated_at: evt.sentAt,
             };
@@ -400,7 +390,6 @@ export default function KioskPage({
               id: evt.jobId,
               shop_id: shopId,
               status: "payment_failed",
-              release_code: null,
               file_name: undefined,
               created_at: evt.sentAt,
               updated_at: evt.sentAt,
@@ -426,8 +415,6 @@ export default function KioskPage({
                     id: evt.jobId,
                     shop_id: shopId,
                     status: "printing",
-                    release_code: null,
-                    file_name: evt.fileName,
                     created_at: evt.sentAt,
                     updated_at: evt.sentAt,
                   }
@@ -449,8 +436,6 @@ export default function KioskPage({
                     id: evt.jobId,
                     shop_id: shopId,
                     status: "printed",
-                    release_code: null,
-                    file_name: evt.fileName,
                     created_at: evt.sentAt,
                     updated_at: evt.sentAt,
                   }
@@ -471,7 +456,6 @@ export default function KioskPage({
                     id: evt.jobId,
                     shop_id: shopId,
                     status: "print_failed",
-                    release_code: null,
                     file_name: undefined,
                     created_at: evt.sentAt,
                     updated_at: evt.sentAt,
@@ -514,51 +498,57 @@ export default function KioskPage({
 
     if (!prev) {
       // First time we've seen this job — likely just came in from the webhook.
-      if (["paid", "dispatched", "printing"].includes(activeJob.status)) {
-        showToast("success", "Payment successful");
-        // The live checkout overlay is no longer relevant.
-        setLiveActivity(null);
-      } else if (activeJob.status === "payment_failed") {
-        showToast("error", "Payment rejected");
-        setLiveActivity(null);
-        startReturnCountdown(3);
-      } else if (["print_failed", "refunded", "cancelled", "expired"].includes(activeJob.status)) {
-        showToast("error", activeJob.status === "print_failed" ? "Print failed" : "Job closed");
-        setLiveActivity(null);
-        startReturnCountdown(3);
-      }
-      return;
+      const status = activeJob.status;
+      const timer = setTimeout(() => {
+        if (["paid", "dispatched", "printing"].includes(status)) {
+          showToast("success", "Payment successful");
+          setLiveActivity(null);
+        } else if (status === "payment_failed") {
+          showToast("error", "Payment rejected");
+          setLiveActivity(null);
+          startReturnCountdown(3);
+        } else if (["print_failed", "refunded", "cancelled", "expired"].includes(status)) {
+          showToast("error", status === "print_failed" ? "Print failed" : "Job closed");
+          setLiveActivity(null);
+          startReturnCountdown(3);
+        }
+      }, 0);
+      return () => clearTimeout(timer);
     }
 
-    switch (activeJob.status) {
-      case "paid":
-      case "dispatched":
-        showToast("success", "Payment successful");
-        setLiveActivity(null);
-        break;
-      case "printing":
-        showToast("info", "Printing now…");
-        break;
-      case "printed":
-        showToast("success", "Print complete");
-        break;
-      case "payment_failed":
-        showToast("error", "Payment rejected");
-        setLiveActivity(null);
-        startReturnCountdown(3);
-        break;
-      case "print_failed":
-        showToast("error", "Print failed");
-        startReturnCountdown(3);
-        break;
-      case "refunded":
-      case "cancelled":
-      case "expired":
-        showToast("info", "Job closed");
-        setLiveActivity(null);
-        startReturnCountdown(3);
-        break;
-    }
+    const status = activeJob.status;
+    const timer = setTimeout(() => {
+      switch (status) {
+        case "paid":
+        case "dispatched":
+          showToast("success", "Payment successful");
+          setLiveActivity(null);
+          break;
+        case "printing":
+          showToast("info", "Printing now…");
+          break;
+        case "printed":
+          showToast("success", "Print complete");
+          break;
+        case "payment_failed":
+          showToast("error", "Payment rejected");
+          setLiveActivity(null);
+          startReturnCountdown(3);
+          break;
+        case "print_failed":
+          showToast("error", "Print failed");
+          startReturnCountdown(3);
+          break;
+        case "refunded":
+        case "cancelled":
+        case "expired":
+          showToast("info", "Job closed");
+          setLiveActivity(null);
+          startReturnCountdown(3);
+          break;
+      }
+    }, 0);
+    return () => clearTimeout(timer);
   }, [activeJob, showToast, startReturnCountdown]);
 
   if (loading) {
@@ -611,9 +601,13 @@ export default function KioskPage({
           className="w-full bg-red-600 text-white text-center py-2.5 px-4 text-sm font-semibold flex items-center justify-center gap-2 z-30"
         >
           <span className="inline-flex h-2 w-2 rounded-full bg-white/90 animate-pulse" />
-          Printer disconnected — currently offline.
+          {printerStatus?.status === "paper_jam"
+            ? "Printer paper jam — needs shop attention."
+            : printerStatus?.status === "out_of_paper"
+            ? "Printer out of paper — please refill tray."
+            : "Printer disconnected — currently offline."}
           <span className="text-white/80 font-normal hidden sm:inline">
-            Prints will resume when the printer reconnects.
+            Prints will resume when the printer is ready.
           </span>
         </div>
       )}

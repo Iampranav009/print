@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { SiteHeader, SiteFooter } from "@/components/marketing/SiteChrome";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { breadcrumbSchema, getSchemaSiteUrl } from "@/components/seo/schemas";
 
 import type { Metadata } from "next";
+
+const siteUrl = getSchemaSiteUrl();
 
 export const metadata: Metadata = {
   title: "Refund & Cancellation Policy",
@@ -13,18 +17,27 @@ export const metadata: Metadata = {
     description: "When HIMMER refunds a print order, how refunds work through Cashfree, and how long they take.",
     url: "/refund",
     siteName: "HIMMER",
+    locale: "en_IN",
     type: "website",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "HIMMER Refund & Cancellation Policy" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Refund & Cancellation Policy — HIMMER",
     description: "When HIMMER refunds a print order, how refunds work through Cashfree, and how long they take.",
+    images: ["/opengraph-image"],
   },
 };
 
 export default function RefundPage() {
   return (
     <div className="hm-site" id="top">
+      <JsonLd
+        schema={breadcrumbSchema([
+          { name: "Home", url: siteUrl },
+          { name: "Refund & Cancellation Policy", url: `${siteUrl}/refund` },
+        ])}
+      />
       <SiteHeader />
       <Breadcrumbs crumbs={[{ label: "Home", href: "/" }, { label: "Refund & Cancellation Policy" }]} />
       <main id="main-content" className="hm-wrap hm-prose" style={{ maxWidth: 720, padding: "3rem 1.5rem 5rem" }}>

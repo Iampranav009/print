@@ -79,6 +79,40 @@ export async function createOrder(jobId: string, amountPaise: number, customer?:
   return { orderId: order.order_id, paymentSessionId: order.payment_session_id };
 }
 
+/** Creates a Cashfree order for a vendor subscription. order_id = sub_<compactShopId>_<base36ts> (<= 50 chars). */
+export async function createSubscriptionOrder(
+  shopId: string,
+  subscriptionOrderId: string,
+  amountPaise: number,
+  customer?: CustomerInfo
+) {
+  const compactId = shopId.replace(/-/g, "");
+  const orderId = `sub_${compactId}_${Date.now().toString(36)}`;
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
+  const order = await cashfree<{ order_id: string; payment_session_id: string }>("/orders", {
+    method: "POST",
+    body: {
+      order_id: orderId,
+      order_amount: rupees(amountPaise),
+      order_currency: "INR",
+      customer_details: {
+        customer_id: `shop_${compactId}`,
+        customer_phone: (() => {
+          const digits = customer?.phone?.replace(/^\+?91/, "").replace(/\D/g, "") ?? "";
+          return /^\d{10}$/.test(digits) ? digits : "9999999999";
+        })(),
+        ...(customer?.email ? { customer_email: customer.email } : {}),
+        ...(customer?.name ? { customer_name: customer.name } : {}),
+      },
+      order_meta: appUrl?.startsWith("https://")
+        ? { notify_url: `${appUrl}/api/webhooks/cashfree` }
+        : undefined,
+      order_tags: { subscription_order_id: subscriptionOrderId },
+    },
+  });
+  return { orderId: order.order_id, paymentSessionId: order.payment_session_id };
+}
+
 /** Maps Cashfree refund states onto the statuses already stored in payments.refund_status. */
 export function mapRefundStatus(status: string | undefined): RefundStatus {
   if (status === "SUCCESS") return "processed";
@@ -119,4 +153,36 @@ export function verifyWebhookSignature(rawBody: string, signature: string, times
   const expected = Buffer.from(crypto.createHmac("sha256", secret).update(timestamp + rawBody).digest("base64"));
   const given = Buffer.from(signature);
   return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+}
+
+/**
+ * Verifies that a Cashfree payment webhook matches the job's locked price (in paise)
+ * and uses INR currency.
+ */
+export function verifyWebhookPaymentAmountAndCurrency(
+  payment: { payment_amount?: unknown; payment_currency?: unknown },
+  expectedPaise: number
+): { ok: true } | { ok: false; reason: string } {
+  const currency =
+    typeof payment.payment_currency === "string"
+      ? payment.payment_currency.trim().toUpperCase()
+      : "";
+  if (currency !== "INR") {
+    return { ok: false, reason: `Unexpected currency: ${currency || "missing"}` };
+  }
+
+  const rawAmount = Number(payment.payment_amount);
+  if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
+    return { ok: false, reason: "Invalid payment amount" };
+  }
+
+  const paidPaise = Math.round(rawAmount * 100);
+  if (paidPaise !== expectedPaise) {
+    return {
+      ok: false,
+      reason: `Amount mismatch: expected ${expectedPaise} paise, received ${paidPaise} paise`,
+    };
+  }
+
+  return { ok: true };
 }

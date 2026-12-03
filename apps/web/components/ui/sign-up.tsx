@@ -97,7 +97,7 @@ export function AuthComponent({
         }
       }
       if (onSuccess) { onSuccess(); release(); }
-      else window.location.assign(destination);
+      else window.location.replace(destination); // replace: Back must not return to /login
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to sign in. Please try again.");
       release();

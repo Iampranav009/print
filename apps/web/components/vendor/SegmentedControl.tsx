@@ -15,7 +15,7 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   return (
     <div
-      role="group"
+      role="radiogroup"
       aria-label={ariaLabel ?? "Options"}
       className="inline-flex items-center bg-zinc-100 rounded-xl p-1 gap-0.5"
     >

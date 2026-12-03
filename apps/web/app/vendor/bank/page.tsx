@@ -97,7 +97,7 @@ export default function BankPage() {
           account_number: accountNumber.trim(),
           ifsc_code: ifsc.trim(),
           bank_name: bankName.trim() || null,
-          branch: branch.trim() || null } : {}),
+          branch: branch.trim() || null } : { clear_bank: true }),
           upi_id: upiId.trim(),
         }),
       });
