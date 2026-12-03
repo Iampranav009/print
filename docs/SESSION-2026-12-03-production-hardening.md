@@ -38,10 +38,10 @@ Read this first when resuming work. It records what was done, the decisions the 
 tsc 0 errors, lint 0 errors (2 intentional `no-location-assign` warnings), vitest 239 tests / 23 files, 6 PGlite SQL scripts (`scripts/test-*.mjs`), agent unittests 61, `next build` OK.
 
 ## NOT verified (needs real environment)
-Real Supabase, Cashfree (including the `subscription_order_id` tag on live orders and webhook delivery), a real printer, pdf.js canvas rendering in a signed-in browser, the agent re-pair flow in a real tray app. No migration has been applied to the live database.
+Real Supabase, Cashfree (including the `subscription_order_id` tag on live orders and webhook delivery), a real printer, pdf.js canvas rendering in a signed-in browser, the agent re-pair flow in a real tray app. All migrations, including 20261205000000, were applied to the live database by the owner after this session. The code paths that use them have still not run against live data.
 
 ## Owner to-do list
-1. Apply migrations in order: 20261202000000, …01, …02, 20261203000000, …01, 20261204000000, 20261205000000.
+1. DONE (owner confirmed): all migrations applied, in order 20261202000000 … 20261205000000.
 2. Redeploy with the new package-lock on Node 22.13 or newer. Rotate the Cashfree key. Set `NEXT_PUBLIC_APP_URL=https://www.himmer.in` in Vercel.
 3. Replace the placeholder contact in `public/.well-known/security.txt`.
 4. Rebuild the Windows installer EXEs. `apps/agent/build/` and `HIMMER-Setup.spec` are generated and not committed.
