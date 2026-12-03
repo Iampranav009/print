@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { Printer } from "lucide-react";
+import { usePolling } from "@/components/vendor/usePolling";
+import { fetchPrinterFeed } from "@/components/vendor/printer-feed";
 
 export interface PrinterStatusData {
   mode: "test" | "real";
@@ -29,41 +31,29 @@ export function PrinterStatusPill({
   const [polledStatus, setPolledStatus] = useState<PrinterStatusData | null>(null);
   const status = initialStatus !== undefined ? initialStatus : polledStatus;
 
-  // If status is not provided via prop, fetch and poll every 5s
-  useEffect(() => {
+  // If status is not provided via prop, poll (visible tab only, shared request).
+  const fetchStatus = useCallback(async () => {
     if (initialStatus !== undefined) return;
-
-    let active = true;
-    const fetchStatus = async () => {
-      try {
-        const res = await fetch("/api/vendor/printer", { cache: "no-store" });
-        if (!res.ok) throw new Error("Printer status unavailable");
-        if (res.ok && active) {
-          const data = await res.json();
-          setPolledStatus({
-            mode: data.status?.mode ?? (data.shop?.virtual_mode ? "test" : "real"),
-            online: !!data.status?.online,
-            printer_status: data.status?.printer_status ?? data.printer?.status ?? null,
-            connection_type: data.printer?.connection_type ?? null,
-            last_seen_at: data.status?.last_seen_at ?? null,
-            printer_name: data.printer?.bw_os_printer_name || data.printer?.os_printer_name || null,
-            agent_connected: !!data.status?.agent_connected,
-          });
-        }
-      } catch {
-        if (active) setPolledStatus(null);
-      }
-    };
-
-    fetchStatus();
-    const interval = setInterval(fetchStatus, 5000);
-    window.addEventListener("focus", fetchStatus);
-    return () => {
-      active = false;
-      clearInterval(interval);
-      window.removeEventListener("focus", fetchStatus);
-    };
+    try {
+      const data = await fetchPrinterFeed<{
+        status?: { mode?: "test" | "real"; online?: boolean; printer_status?: string | null; last_seen_at?: string | null; agent_connected?: boolean };
+        shop?: { virtual_mode?: boolean };
+        printer?: { status?: string | null; connection_type?: string | null; bw_os_printer_name?: string | null; os_printer_name?: string | null } | null;
+      }>();
+      setPolledStatus({
+        mode: data.status?.mode ?? (data.shop?.virtual_mode ? "test" : "real"),
+        online: !!data.status?.online,
+        printer_status: data.status?.printer_status ?? data.printer?.status ?? null,
+        connection_type: data.printer?.connection_type ?? null,
+        last_seen_at: data.status?.last_seen_at ?? null,
+        printer_name: data.printer?.bw_os_printer_name || data.printer?.os_printer_name || null,
+        agent_connected: !!data.status?.agent_connected,
+      });
+    } catch {
+      setPolledStatus(null);
+    }
   }, [initialStatus]);
+  usePolling(fetchStatus, 10_000);
 
   // Derive visual state
   const isTest = status?.mode === "test";

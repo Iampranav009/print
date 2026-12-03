@@ -112,12 +112,12 @@ export default function VendorProfilePage() {
   };
 
   if (loading) {
-    return <div className="max-w-lg bg-white rounded-2xl shadow-sm border border-zinc-100 h-80 animate-pulse" />;
+    return <div className="max-w-lg mx-auto bg-white rounded-2xl shadow-sm border border-zinc-100 h-80 animate-pulse" />;
   }
 
   if (loadError) {
     return (
-      <div className="max-w-lg rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-700" role="alert">
+      <div className="max-w-lg mx-auto rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-700" role="alert">
         <p>{loadError}</p>
         <button
           type="button"
@@ -141,7 +141,7 @@ export default function VendorProfilePage() {
     <>
       {toast && <Toast message={toast.message} type={toast.type} onDismiss={() => setToast(null)} />}
 
-      <div className="max-w-lg space-y-6">
+      <div className="max-w-lg mx-auto space-y-6">
         {/* Google account block */}
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 p-6">
           <h2 className="text-lg font-semibold text-zinc-900 mb-4">Google account</h2>

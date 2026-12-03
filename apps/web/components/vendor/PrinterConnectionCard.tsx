@@ -1,6 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
+import { usePolling } from "@/components/vendor/usePolling";
+import { fetchPrinterFeed } from "@/components/vendor/printer-feed";
 
 interface Connection {
   status: { online: boolean; agent_connected: boolean; mode: string };
@@ -11,26 +13,15 @@ interface Connection {
 export function PrinterConnectionCard() {
   const [data, setData] = useState<Connection | null>(null);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let active = true;
-    let pending = false;
-    const controller = new AbortController();
-    async function refresh() {
-      if (pending) return;
-      pending = true;
-      try {
-        const response = await fetch("/api/vendor/printer", { cache: "no-store", signal: controller.signal });
-        if (!response.ok) throw new Error("Status unavailable");
-        const next: Connection = await response.json();
-        if (active) { setData(next); setFailed(false); }
-      } catch { if (active) setFailed(true); }
-      finally { pending = false; }
+  const refresh = useCallback(async () => {
+    try {
+      setData(await fetchPrinterFeed<Connection>());
+      setFailed(false);
+    } catch {
+      setFailed(true);
     }
-    void refresh();
-    const timer = setInterval(refresh, 5000);
-    window.addEventListener("focus", refresh);
-    return () => { active = false; controller.abort(); clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, []);
+  usePolling(refresh, 10_000);
   const name = data?.printer?.bw_os_printer_name || data?.printer?.os_printer_name;
   const connected = !failed && data?.status.agent_connected;
   const ready = connected && data?.status.online && data.status.mode !== "test";

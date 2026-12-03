@@ -20,6 +20,8 @@ import {
   CreditCard,
 } from "lucide-react";
 import { PrinterAssignments } from "@/components/vendor/PrinterAssignments";
+import { ConnectAppCard } from "@/components/vendor/ConnectAppCard";
+import { usePolling } from "@/components/vendor/usePolling";
 import { PrinterModeToggle } from "@/components/vendor/PrinterModeToggle";
 import { PrinterConfigModal } from "@/components/vendor/PrinterConfigModal";
 import { PrinterStatusPill, type PrinterStatusData } from "@/components/vendor/PrinterStatusPill";
@@ -213,10 +215,7 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
     }
   }, []);
 
-  useEffect(() => {
-    const timer = setInterval(() => { void refreshData(); }, 5000);
-    return () => clearInterval(timer);
-  }, [refreshData]);
+  usePolling(refreshData, 8000);
 
   // Mode toggle handler
   const handleModeChange = async (newMode: "test" | "real") => {
@@ -491,6 +490,8 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
           <span>{toastMessage}</span>
         </div>
       )}
+
+      {mode === "real" && <ConnectAppCard connected={Boolean(data.status?.agent_connected)} />}
 
       {mode === "real" && (
         <PrinterAssignments

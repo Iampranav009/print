@@ -108,7 +108,7 @@ export default function AnalyticsPage() {
           <h2 className="text-lg font-semibold text-zinc-900">Analytics</h2>
           <p className="mt-1 text-xs text-zinc-500">India time · refreshed from live print jobs</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => fetchAnalytics(period)} disabled={loading} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600">
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             Refresh

@@ -125,7 +125,7 @@ export default function BankPage() {
   };
 
   if (loading) {
-    return <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 h-80 animate-pulse max-w-2xl" />;
+    return <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 h-80 animate-pulse max-w-2xl mx-auto" />;
   }
 
   const maskedAccount = accountNumber
@@ -162,7 +162,7 @@ export default function BankPage() {
         </div>
       </Modal>
 
-      <div className="max-w-2xl space-y-6">
+      <div className="max-w-2xl mx-auto space-y-6">
         {/* Verification status */}
         {bank && (
           <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 p-4 flex items-center gap-3">

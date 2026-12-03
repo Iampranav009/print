@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
 
 interface Props {
   printers: Array<{ name: string; available?: boolean; isDefault?: boolean }>;
@@ -48,11 +47,11 @@ export function PrinterAssignments({ printers, bw, color, discoveredAt, onSaved 
     <div className="flex flex-wrap items-start justify-between gap-3"><div>
       <h2 className="text-lg font-semibold">Your printers</h2>
       <p className="mt-1 text-sm text-zinc-500">Printers are detected automatically by the HIMMER app.</p>
-    </div><Link href="/vendor/agent-download" className="text-sm font-semibold text-indigo-600">Download / connect app</Link></div>
+    </div></div>
     <p role="status" className={`text-sm ${stale ? "text-amber-700" : "text-emerald-700"}`}>
       {stale ? "Waiting for the shop app. Previously detected printers may be unavailable." : `${printers.length} printers detected · updates automatically`}
     </p>
-    {!printers.length && <p className="text-sm text-zinc-500">Open HIMMER on the shop computer. Its printer list appears before setup; link the shop once to show it here. Printers must be installed in Windows or CUPS.</p>}
+    {!printers.length && <p className="text-sm text-zinc-500">Connect the HIMMER app above. Once it is linked, the printers installed on that computer appear here. Printers must be installed in Windows or CUPS.</p>}
     {!!printers.length && <ul className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 px-3" aria-label="Detected printers">{printers.map(p => <li key={p.name} className="flex items-center justify-between gap-3 py-3 text-sm"><span className="break-words">{p.name}{p.name === bw ? " · B&W" : ""}{p.name === color ? " · Color" : ""}</span><span className={`shrink-0 text-xs ${stale || p.available === false ? "text-amber-700" : "text-emerald-700"}`}>{stale ? "Last detected" : p.available === false ? "Offline" : "Installed"}</span></li>)}</ul>}
     <label className="block space-y-2 text-sm font-medium">Black-and-white printer
       <select aria-label="Black-and-white printer" className="w-full rounded-xl border p-3" value={blackWhite} onChange={e => setBlackWhite(e.target.value)}>{choices(blackWhite)}</select>
