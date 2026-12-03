@@ -6,8 +6,6 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { orgSchema, websiteSchema } from "@/components/seo/schemas";
 import "./globals.css";
 import "./marketing.css";
-import "./partner.css";
-import "./home.css";
 
 const manrope = Manrope({ subsets: ["latin"], display: "swap", variable: "--font-himmer" });
 
@@ -47,8 +45,8 @@ export const metadata: Metadata = {
     address: false,
     telephone: false,
   },
-  alternates: {
-    canonical: "/",
+  verification: {
+    google: "s3Wlug6qyw-dCUCW8vMUEXM8-HYnv04Y1cpsKMXfTBA",
   },
   openGraph: {
     title: "HIMMER — Effortless Printing Software",
@@ -58,12 +56,21 @@ export const metadata: Metadata = {
     siteName: "HIMMER",
     locale: "en_IN",
     type: "website",
+    images: [
+      {
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: "HIMMER — From your phone. To the page.",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "HIMMER — Effortless Printing Software",
     description:
       "Printing, made effortless. Upload, pay, and print securely through connected local shops.",
+    images: ["/opengraph-image"],
   },
   robots: {
     index: true,
@@ -102,9 +109,6 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${manrope.variable} h-full antialiased font-sans`}>
-      <head>
-        <link rel="preconnect" href="https://sdk.cashfree.com" />
-      </head>
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         {children}
         <JsonLd schema={orgSchema()} />
@@ -116,10 +120,6 @@ export default function RootLayout({
           defer
         />
         <RegisterSW />
-        <Script
-          src="https://sdk.cashfree.com/js/v3/cashfree.js"
-          strategy="lazyOnload"
-        />
       </body>
     </html>
   );
