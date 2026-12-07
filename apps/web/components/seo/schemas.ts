@@ -1,7 +1,7 @@
 import { printFaqs, vendorFaqs } from "@/components/marketing/faq-data";
 
 export function getSchemaSiteUrl(): string {
-  return (process.env.NEXT_PUBLIC_APP_URL || "https://www.himmer.in").replace(/\/+$/, "");
+  return (process.env.NEXT_PUBLIC_APP_URL || "https://himmer.in").replace(/\/+$/, "");
 }
 
 export function serializeJsonLd(schema: Record<string, unknown>): string {

@@ -61,7 +61,7 @@ export default function OgImage() {
           }}
         >
           <span>No app download · Pay with UPI</span>
-          <span style={{ color: "#00CE68", fontWeight: 700 }}>www.himmer.in</span>
+          <span style={{ color: "#00CE68", fontWeight: 700 }}>himmer.in</span>
         </div>
       </div>
     ),

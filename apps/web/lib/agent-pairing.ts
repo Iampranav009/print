@@ -68,7 +68,7 @@ export async function createAgentPairing(origin: string) {
 export async function pairingLinkResponse() {
   try {
     // Use the canonical app URL to avoid Vercel stripping https/www from req.url.
-    const origin = (process.env.NEXT_PUBLIC_APP_URL || "https://www.himmer.in").replace(/\/$/, "");
+    const origin = (process.env.NEXT_PUBLIC_APP_URL || "https://himmer.in").replace(/\/$/, "");
     const result = await createAgentPairing(origin);
     return Response.json(result, {
       headers: { "Cache-Control": "no-store, max-age=0" },

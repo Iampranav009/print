@@ -306,7 +306,7 @@ function StepShop({
             required
             value={inviteInput}
             onChange={(e) => setInviteInput(e.target.value)}
-            placeholder="https://www.himmer.in/vendor/claim?token=... or token"
+            placeholder="https://himmer.in/vendor/claim?token=... or token"
             className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
             aria-required="true"
           />

@@ -4,9 +4,9 @@ import re
 from urllib.parse import urlparse
 import requests
 
-TRUSTED_HOST = "www.himmer.in"
-# himmer.in (no-www) accepted as alias — links from either subdomain go to the canonical host.
-_TRUSTED_HOSTS = {TRUSTED_HOST, "himmer.in"}
+TRUSTED_HOST = "himmer.in"
+# www.himmer.in is still accepted in case an old link or a DNS redirect shows up; the link's own host is used.
+_TRUSTED_HOSTS = {TRUSTED_HOST, "www.himmer.in"}
 
 
 def parse_link(link: str) -> tuple[str, str]:
@@ -56,7 +56,7 @@ def parse_link(link: str) -> tuple[str, str]:
             f"Token in link is invalid ({len(fragment)} chars, expected 64 hex). "
             "Generate a new connection link from your dashboard."
         )
-    return f"https://{TRUSTED_HOST}", fragment
+    return f"https://{host}", fragment
 
 
 def _redirect_origin(response, path: str) -> str | None:

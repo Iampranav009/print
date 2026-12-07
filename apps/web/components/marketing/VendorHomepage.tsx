@@ -122,7 +122,7 @@ export function VendorHomepage() {
     <section id="trust" className="hp-section hm-wrap">
       <R><div className="hp-head"><p className="hp-eyebrow"><span /> BUILT TO BE TRUSTED</p><h2>Secure by design.</h2></div></R>
       <ol className="hp-steps hp-steps-3">{trust.map(([Icon, title, text], i) => <li key={title} className="hm-reveal" style={{ ["--d" as string]: `${i * 80}ms` }}><span className="hp-tile"><Icon size={26} strokeWidth={2} /></span><h3>{title}</h3><p>{text}</p></li>)}</ol>
-      <R><div className="hp-fine flex flex-wrap items-center justify-between gap-4"><span>Read the <Link href="/vendor/terms">Partner Agreement</Link> and <Link href="/vendor/privacy">Partner Privacy Policy</Link>.</span><ShareButton title="HIMMER for Print Shops" text="Turn your shop PC and printer into a self-serve print point with HIMMER. Free to join." url={`${process.env.NEXT_PUBLIC_APP_URL || "https://www.himmer.in"}/for-vendors`} label="Share with another shop" /></div></R>
+      <R><div className="hp-fine flex flex-wrap items-center justify-between gap-4"><span>Read the <Link href="/vendor/terms">Partner Agreement</Link> and <Link href="/vendor/privacy">Partner Privacy Policy</Link>.</span><ShareButton title="HIMMER for Print Shops" text="Turn your shop PC and printer into a self-serve print point with HIMMER. Free to join." url={`${process.env.NEXT_PUBLIC_APP_URL || "https://himmer.in"}/for-vendors`} label="Share with another shop" /></div></R>
     </section>
 
     <section id="waitlist" className="hm-wrap hp-join-wrap">

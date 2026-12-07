@@ -245,7 +245,7 @@ export function planAdminAction(
 // ---------- Reminder text and links (nothing is ever sent) ----------
 
 export function plansUrl(): string {
-  return `${(process.env.NEXT_PUBLIC_APP_URL || "https://www.himmer.in").replace(/\/+$/, "")}/vendor/plans`;
+  return `${(process.env.NEXT_PUBLIC_APP_URL || "https://himmer.in").replace(/\/+$/, "")}/vendor/plans`;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

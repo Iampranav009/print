@@ -5,7 +5,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HEARTBEAT_WINDOW_MS = 90_000;
 
 export function getSiteUrl(): string {
-  return (process.env.NEXT_PUBLIC_APP_URL || "https://www.himmer.in").replace(/\/+$/, "");
+  return (process.env.NEXT_PUBLIC_APP_URL || "https://himmer.in").replace(/\/+$/, "");
 }
 
 export function isValidShopId(shopId: string): boolean {

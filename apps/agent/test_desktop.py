@@ -40,6 +40,15 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(settings["PRINTBUDDY_API_BASE"], "https://www.himmer.in")
             self.assertEqual(settings["SHOP_ID"], "test-shop")
 
+    def test_apex_link_redeems_at_the_apex_host(self):
+        token = "a" * 64
+        ok = Mock(status_code=200)
+        ok.json.return_value = {"agentToken": "t", "shopId": "s"}
+        with patch("pairing.requests.post", return_value=ok) as post:
+            settings = redeem_link(f"https://himmer.in/agent/connect#{token}")
+        post.assert_called_once_with("https://himmer.in/api/agent/pair", json={"token": token}, timeout=20, allow_redirects=False)
+        self.assertEqual(settings["PRINTBUDDY_API_BASE"], "https://himmer.in")
+
     def test_www_to_apex_redirect_is_followed_and_apex_becomes_api_base(self):
         token = "a" * 64
         redirect = Mock(status_code=307, headers={"Location": "https://himmer.in/api/agent/pair"})

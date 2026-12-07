@@ -64,7 +64,7 @@ describe("SEO: robots & sitemap", () => {
 
   it("robots allows public pages including /s/ and blocks private app/vendor/admin routes", () => {
     const config = robots();
-    expect(config.sitemap).toBe("https://www.himmer.in/sitemap.xml");
+    expect(config.sitemap).toBe("https://himmer.in/sitemap.xml");
     const rule = Array.isArray(config.rules) ? config.rules[0] : config.rules;
     const allow = Array.isArray(rule.allow) ? rule.allow : [rule.allow];
     const disallow = Array.isArray(rule.disallow) ? rule.disallow : [rule.disallow];
@@ -96,16 +96,16 @@ describe("SEO: robots & sitemap", () => {
 
     expect(urls).toEqual(
       expect.arrayContaining([
-        "https://www.himmer.in",
-        "https://www.himmer.in/for-vendors",
-        "https://www.himmer.in/login",
-        "https://www.himmer.in/support",
-        "https://www.himmer.in/privacy",
-        "https://www.himmer.in/terms",
-        "https://www.himmer.in/refund",
-        "https://www.himmer.in/vendor/privacy",
-        "https://www.himmer.in/vendor/terms",
-        `https://www.himmer.in/s/${SHOP_UUID}`,
+        "https://himmer.in",
+        "https://himmer.in/for-vendors",
+        "https://himmer.in/login",
+        "https://himmer.in/support",
+        "https://himmer.in/privacy",
+        "https://himmer.in/terms",
+        "https://himmer.in/refund",
+        "https://himmer.in/vendor/privacy",
+        "https://himmer.in/vendor/terms",
+        `https://himmer.in/s/${SHOP_UUID}`,
       ])
     );
 
@@ -134,7 +134,7 @@ describe("SEO: JSON-LD schemas & escaping", () => {
   it("all page schemas parse cleanly and contain required fields without SearchAction or LocalBusiness", () => {
     const org = JSON.parse(serializeJsonLd(orgSchema()));
     expect(org["@type"]).toBe("Organization");
-    expect(org.url).toBe("https://www.himmer.in");
+    expect(org.url).toBe("https://himmer.in");
 
     const site = JSON.parse(serializeJsonLd(websiteSchema()));
     expect(site["@type"]).toBe("WebSite");
@@ -155,7 +155,7 @@ describe("SEO: JSON-LD schemas & escaping", () => {
     expect(supportTypes).toEqual(expect.arrayContaining(["WebPage", "BreadcrumbList", "FAQPage"]));
 
     const crumbs = JSON.parse(
-      serializeJsonLd(breadcrumbSchema([{ name: "Home", url: "https://www.himmer.in" }]))
+      serializeJsonLd(breadcrumbSchema([{ name: "Home", url: "https://himmer.in" }]))
     );
     expect(crumbs["@type"]).toBe("BreadcrumbList");
     expect(crumbs.itemListElement).toHaveLength(1);
@@ -171,7 +171,7 @@ describe("SEO: JSON-LD schemas & escaping", () => {
 describe("SEO: Public page metadata & canonical isolation", () => {
   it("root layout does not leak canonical '/' to child pages", () => {
     expect(rootMetadata.alternates?.canonical).toBeUndefined();
-    expect(rootMetadata.metadataBase?.toString()).toBe("https://www.himmer.in/");
+    expect(rootMetadata.metadataBase?.toString()).toBe("https://himmer.in/");
   });
 
   it("every public page has unique canonical, OG image, en_IN locale, and summary_large_image twitter card", () => {
@@ -235,18 +235,18 @@ describe("Share links: /s/[shopId] metadata & OG images", () => {
     expect(meta.title).toEqual({ absolute: "Print at Kaka Xerox, Yavatmal | HIMMER" });
     expect(meta.description).toContain("Kaka Xerox");
     expect(meta.description).toContain("₹2/page");
-    expect(meta.alternates?.canonical).toBe(`https://www.himmer.in/s/${SHOP_UUID}`);
+    expect(meta.alternates?.canonical).toBe(`https://himmer.in/s/${SHOP_UUID}`);
     expect(meta.robots).toEqual({ index: true, follow: true });
 
     const ogImages = Array.isArray(meta.openGraph?.images) ? meta.openGraph?.images : [];
     expect(ogImages.length).toBeGreaterThan(0);
     const firstImg = ogImages[0] as { url: string; width?: number; height?: number };
-    expect(firstImg.url).toBe(`https://www.himmer.in/s/${SHOP_UUID}/opengraph-image`);
+    expect(firstImg.url).toBe(`https://himmer.in/s/${SHOP_UUID}/opengraph-image`);
     expect(firstImg.width).toBe(1200);
     expect(firstImg.height).toBe(630);
     expect((meta.twitter as { card?: string }).card).toBe("summary_large_image");
     expect((meta.twitter as { images?: string[] }).images?.[0]).toBe(
-      `https://www.himmer.in/s/${SHOP_UUID}/opengraph-image`
+      `https://himmer.in/s/${SHOP_UUID}/opengraph-image`
     );
   });
 

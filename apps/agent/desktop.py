@@ -143,7 +143,7 @@ class HimmerWindow:
         self.link = tk.StringVar()
         self.entry = ctk.CTkEntry(
             cc, textvariable=self.link, font=_f(11),
-            placeholder_text="https://www.himmer.in/agent/connect#…",
+            placeholder_text="https://himmer.in/agent/connect#…",
             fg_color=_SURFACE, border_color=_BORDER, border_width=1,
             text_color=_TEXT, placeholder_text_color=_FAINT,
             corner_radius=8, height=40)

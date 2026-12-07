@@ -32,7 +32,7 @@ export function getAuthOrigin(requestOrigin: string): string {
   if (process.env.NODE_ENV === "development") {
     return requestOrigin;
   }
-  return "https://www.himmer.in";
+  return "https://himmer.in";
 }
 
 export function authFailurePath(next: string, error: string): string {
