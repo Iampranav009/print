@@ -59,9 +59,25 @@ def parse_link(link: str) -> tuple[str, str]:
     return f"https://{TRUSTED_HOST}", fragment
 
 
+def _redirect_origin(response, path: str) -> str | None:
+    """Origin to retry at when HIMMER's domain redirects www <-> apex; only trusted hosts, same path, https."""
+    if response.status_code not in (307, 308):
+        return None
+    target = urlparse(response.headers.get("Location", ""))
+    if target.scheme == "https" and target.hostname in _TRUSTED_HOSTS and target.port is None and target.path == path:
+        return f"https://{target.hostname}"
+    return None
+
+
 def redeem_link(link: str) -> dict:
     origin, token = parse_link(link)
-    response = requests.post(f"{origin}/api/agent/pair", json={"token": token}, timeout=20, allow_redirects=False)
+    path = "/api/agent/pair"
+    response = requests.post(f"{origin}{path}", json={"token": token}, timeout=20, allow_redirects=False)
+    # The site may serve from himmer.in and redirect www to it; follow that one hop by hand (never to other hosts).
+    redirected = _redirect_origin(response, path)
+    if redirected:
+        origin = redirected
+        response = requests.post(f"{origin}{path}", json={"token": token}, timeout=20, allow_redirects=False)
     if response.status_code != 200:
         try:
             message = response.json().get("error", "Connection failed. Try a new link.")

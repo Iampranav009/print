@@ -40,6 +40,24 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(settings["PRINTBUDDY_API_BASE"], "https://www.himmer.in")
             self.assertEqual(settings["SHOP_ID"], "test-shop")
 
+    def test_www_to_apex_redirect_is_followed_and_apex_becomes_api_base(self):
+        token = "a" * 64
+        redirect = Mock(status_code=307, headers={"Location": "https://himmer.in/api/agent/pair"})
+        ok = Mock(status_code=200)
+        ok.json.return_value = {"agentToken": "t", "shopId": "s"}
+        with patch("pairing.requests.post", side_effect=[redirect, ok]) as post:
+            settings = redeem_link(f"https://www.himmer.in/agent/connect#{token}")
+        self.assertEqual(post.call_args.args[0], "https://himmer.in/api/agent/pair")
+        self.assertEqual(settings["PRINTBUDDY_API_BASE"], "https://himmer.in")
+
+    def test_redirect_to_an_untrusted_host_is_not_followed(self):
+        redirect = Mock(status_code=307, headers={"Location": "https://evil.example/api/agent/pair"})
+        redirect.json.side_effect = ValueError
+        with patch("pairing.requests.post", return_value=redirect) as post:
+            with self.assertRaises(RuntimeError):
+                redeem_link("https://www.himmer.in/agent/connect#" + "a" * 64)
+        self.assertEqual(post.call_count, 1)
+
     def test_expired_link_returns_actionable_message(self):
         result = Mock(status_code=410)
         result.json.return_value = {"error": "Link expired. Generate another."}
