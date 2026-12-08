@@ -5,8 +5,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { safeAuthNext } from "@/lib/auth-navigation";
+import { isCrawler } from "@/lib/crawler";
 
 export async function proxy(req: NextRequest) {
+  // QR scans land on /s/<shop>; people go straight to the upload page, link-preview bots still get the shop page.
+  const shopLanding = /^\/s\/([0-9a-f-]{36})\/?$/i.exec(req.nextUrl.pathname);
+  if (shopLanding && !isCrawler(req.headers.get("user-agent"))) {
+    const printUrl = req.nextUrl.clone();
+    printUrl.pathname = "/app/print";
+    printUrl.search = `?shop=${shopLanding[1]}`;
+    return NextResponse.redirect(printUrl);
+  }
+
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-pathname", req.nextUrl.pathname);
 
@@ -132,6 +142,7 @@ export const config = {
     "/vendor/:path*",
     "/dashboard/:path*",
     "/j/:path*",
+    "/s/:path*",
     "/login",
     "/auth/callback",
   ],
