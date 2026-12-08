@@ -145,5 +145,8 @@ export const config = {
     "/s/:path*",
     "/login",
     "/auth/callback",
+    // Safety net for the OAuth code landing on the Site URL; only runs when ?code= is present,
+    // so the public homepage stays untouched for normal visits.
+    { source: "/", has: [{ type: "query", key: "code" }] },
   ],
 };
