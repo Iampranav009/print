@@ -104,7 +104,7 @@ vi.mock("@/lib/supabase", () => ({
               order: () => ({
                 limit: () => ({
                   maybeSingle: async () => ({
-                    data: { capabilities: null, color_enabled: true, duplex_enabled: true },
+                    data: { capabilities: null, color_enabled: true, duplex_enabled: true, mode: "real", online: true, status: "online", last_seen_at: new Date().toISOString() },
                     error: null,
                   }),
                 }),

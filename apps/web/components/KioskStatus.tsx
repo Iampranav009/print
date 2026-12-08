@@ -21,6 +21,8 @@ export interface KioskJob {
   display_name?: string;
   avatar_url?: string | null;
   pages?: number | null;
+  /** Failed because the shop's printer was disconnected (payment refunded). */
+  printer_disconnected?: boolean;
   status: JobStatus;
   price_paise?: number;
   file_name?: string;
@@ -47,6 +49,8 @@ interface KioskStatusProps {
   /** Seconds remaining before auto-return to idle. Only set after a
    * successful print — nulls the countdown UI otherwise. */
   returnCountdown?: number | null;
+  /** The shop's real printer isn't connected right now. */
+  printerOffline?: boolean;
 }
 
 function formatPaise(p: number) {
@@ -133,6 +137,7 @@ export function KioskStatus({
   liveActivity,
   centered,
   returnCountdown,
+  printerOffline,
 }: KioskStatusProps) {
   // ── Live upload / checkout (before the DB job exists or catches up) ──────
   if (liveActivity?.kind === "uploading") {
@@ -233,7 +238,12 @@ export function KioskStatus({
   ) {
     return (
       <div className="flex h-full w-full items-center">
-        <KioskPrintLine active={activeJob} queue={queuedJobs} returnCountdown={returnCountdown} />
+        <KioskPrintLine
+          active={activeJob}
+          queue={queuedJobs}
+          returnCountdown={returnCountdown}
+          printerOffline={printerOffline}
+        />
       </div>
     );
   }
@@ -301,8 +311,13 @@ export function KioskStatus({
     case "print_failed":
       tone = "danger";
       iconNode = <XCircle className="w-14 h-14" />;
-      headline = "Print failed";
-      sub = "Something went wrong at the printer. Please contact the shop.";
+      if (activeJob.printer_disconnected) {
+        headline = "Printer not connected";
+        sub = "Your payment is being refunded. Try again once the printer is connected.";
+      } else {
+        headline = "Print failed";
+        sub = "Something went wrong at the printer. Please contact the shop.";
+      }
       break;
 
     case "refunded":

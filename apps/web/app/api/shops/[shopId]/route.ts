@@ -1,4 +1,5 @@
 import { checkShopAcceptingJobs } from "@/lib/subscription";
+import { printerProblem } from "@/lib/printer-online";
 import { getSupabase } from "@/lib/supabase";
 import { isValidUuid } from "@/lib/upload-security";
 import { DEFAULT_CAPABILITIES } from "@printbuddy/shared";
@@ -70,19 +71,9 @@ export async function GET(
   // Derived: is the shop's printer effectively online right now?
   // Test-mode shops (virtual printer) are always online. Real-mode shops
   // are online only if the agent reports the printer online, the heartbeat is recent and no hardware fault is active.
-  const HEARTBEAT_WINDOW_MS = 90_000;
   const primary = printerList[0];
   const primaryMode = primary?.mode ?? (shop.virtual_mode ? "test" : "real");
-  const lastSeenMs = primary?.last_seen_at ? new Date(primary.last_seen_at).getTime() : 0;
-  const hardwareIssue =
-    primary?.status === "paper_jam" || primary?.status === "out_of_paper";
-  const printerOnline =
-    primaryMode === "test" ||
-    (primary?.online === true &&
-      primary.status !== "offline" &&
-      !hardwareIssue &&
-      lastSeenMs > 0 &&
-      Date.now() - lastSeenMs < HEARTBEAT_WINDOW_MS);
+  const printerOnline = printerProblem(primary, !!shop.virtual_mode) === null;
 
   const accepting = await checkShopAcceptingJobs(supabase, shopId);
   return Response.json(

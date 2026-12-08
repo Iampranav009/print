@@ -1,4 +1,5 @@
 import { getSupabase } from "@/lib/supabase";
+import { printerProblem, PRINTER_OFFLINE_MESSAGE } from "@/lib/printer-online";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { createOrder, isCashfreeProduction } from "@/lib/cashfree";
 import { computePrice, MAX_TOTAL_PAGES } from "@/lib/pricing";
@@ -156,7 +157,7 @@ export async function POST(req: NextRequest) {
       .single(),
     supabase
       .from("printers")
-      .select("capabilities, color_enabled, duplex_enabled")
+      .select("capabilities, color_enabled, duplex_enabled, mode, online, status, last_seen_at")
       .eq("shop_id", shopId)
       .order("id", { ascending: true })
       .limit(1)
@@ -184,6 +185,11 @@ export async function POST(req: NextRequest) {
       { error: "Real-money online payments are disabled while test mode is active." },
       { status: 403 }
     );
+  }
+
+  // Never take money for a print the shop can't make right now.
+  if (printerProblem(printerRes.data, !!shop.virtual_mode) !== null) {
+    return Response.json({ error: PRINTER_OFFLINE_MESSAGE, code: "PRINTER_OFFLINE" }, { status: 503 });
   }
 
   const { data: pricing, error: pricingErr } = pricingRes;

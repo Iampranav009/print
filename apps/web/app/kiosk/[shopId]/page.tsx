@@ -10,6 +10,7 @@ import {
   KIOSK_BROADCAST_EVENT,
   kioskChannelName,
   type KioskEvent,
+  PRINTER_DISCONNECTED_REASON,
 } from "@/lib/kiosk-events";
 
 interface ShopDetails {
@@ -453,9 +454,10 @@ export default function KioskPage({
           }
 
           case "print:failed": {
+            const printerDisconnected = evt.reason === PRINTER_DISCONNECTED_REASON;
             setActiveJob((prev) =>
-              prev
-                ? { ...prev, status: "print_failed", updated_at: evt.sentAt }
+              prev && prev.id === evt.jobId
+                ? { ...prev, status: "print_failed", updated_at: evt.sentAt, printer_disconnected: printerDisconnected }
                 : {
                     id: evt.jobId,
                     shop_id: shopId,
@@ -463,9 +465,10 @@ export default function KioskPage({
                     file_name: undefined,
                     created_at: evt.sentAt,
                     updated_at: evt.sentAt,
+                    printer_disconnected: printerDisconnected,
                   }
             );
-            showToast("error", "Print failed");
+            showToast("error", printerDisconnected ? "Printer not connected — refunding" : "Print failed");
             fetchLatestJobs();
             startReturnCountdown(3);
             break;
@@ -611,7 +614,7 @@ export default function KioskPage({
             ? "Printer out of paper — please refill tray."
             : "Printer disconnected — currently offline."}
           <span className="text-white/80 font-normal hidden sm:inline">
-            Prints will resume when the printer is ready.
+            New orders are paused. Paid prints are refunded if it doesn&apos;t reconnect.
           </span>
         </div>
       )}
@@ -638,6 +641,7 @@ export default function KioskPage({
               queuedJobs={queuedJobs}
               liveActivity={liveActivity}
               returnCountdown={returnCountdown}
+              printerOffline={showOfflineBanner}
             />
           </section>
         </div>
@@ -654,6 +658,7 @@ export default function KioskPage({
               queuedJobs={queuedJobs}
               liveActivity={liveActivity}
               returnCountdown={returnCountdown}
+              printerOffline={showOfflineBanner}
               centered
             />
           </div>

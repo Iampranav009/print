@@ -2,6 +2,7 @@ import { getSupabase } from "@/lib/supabase";
 import { authorizeJobAccess } from "@/lib/jobs";
 import { createOrder, isCashfreeProduction } from "@/lib/cashfree";
 import { NextRequest } from "next/server";
+import { primaryPrinters, printerProblem, PRINTER_OFFLINE_MESSAGE } from "@/lib/printer-online";
 
 const PAYABLE_STATUSES = ["priced", "awaiting_payment", "payment_failed"];
 
@@ -32,6 +33,11 @@ export async function POST(
       { error: "Real-money online payments are disabled while test mode is active." },
       { status: 403 }
     );
+  }
+
+  const printer = (await primaryPrinters(supabase, [job.shop_id])).get(job.shop_id);
+  if (printerProblem(printer, job.shop_virtual_mode) !== null) {
+    return Response.json({ error: PRINTER_OFFLINE_MESSAGE, code: "PRINTER_OFFLINE" }, { status: 503 });
   }
 
   const order = await createOrder(id, job.price_paise, {

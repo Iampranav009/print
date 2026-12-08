@@ -154,11 +154,11 @@ export async function POST(
   } else if (newStatus === "printed") {
     await broadcastToKiosk(job.shop_id, { type: "print:completed", jobId: id, fileName, sentAt: nowIso });
   } else if (newStatus === "print_failed") {
-    await broadcastToKiosk(job.shop_id, { type: "print:failed", jobId: id, reason: failureReason, sentAt: nowIso });
-  }
-
-  if (newStatus === "print_failed") {
-    await refundFailedJob(job);
+    // Refund and kiosk notice run together so the refund never waits on the broadcast.
+    await Promise.all([
+      refundFailedJob(job),
+      broadcastToKiosk(job.shop_id, { type: "print:failed", jobId: id, reason: failureReason, sentAt: nowIso }),
+    ]);
   }
 
   if (newStatus === "printed" && job.file_path) {

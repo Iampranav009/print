@@ -58,7 +58,8 @@ export default function RefundPage() {
           <ul>
             <li>The printer fails and can&apos;t finish your order (for example, a paper jam, no paper, or a printer error).</li>
             <li>Our system has an error and your order can&apos;t be sent to the printer.</li>
-            <li>Your paid order isn&apos;t printed within 30 minutes (for example, the shop&apos;s printer is offline).</li>
+            <li>The shop&apos;s printer is disconnected for about 2 minutes while your paid order waits.</li>
+            <li>Your paid order isn&apos;t printed within 30 minutes for any other reason.</li>
           </ul>
           <p>You get the full amount you paid. You don&apos;t need to ask for it.</p>
         </section>

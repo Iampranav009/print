@@ -1,8 +1,10 @@
 import { after } from "next/server";
 import { getSupabase } from "@/lib/supabase";
-import { refundFailedJob } from "@/lib/refunds";
+import { reconcileRefunds, refundFailedJob } from "@/lib/refunds";
 import { broadcastToKiosk } from "@/lib/kiosk-broadcast";
 import { advancePendingVirtualJobs } from "@/lib/virtual-print";
+import { primaryPrinters, printerProblem } from "@/lib/printer-online";
+import { PRINTER_DISCONNECTED_REASON } from "@/lib/kiosk-events";
 
 /** How long things live, in minutes. The privacy and refund pages describe these numbers. */
 export const RETENTION = {
@@ -14,6 +16,8 @@ export const RETENTION = {
   cashUnpaid: 60,
   /** A paid order that hasn't printed by now is failed and refunded instead of printing late. */
   waitingToPrint: 30,
+  /** A paid order waiting while the shop's printer is disconnected is failed and refunded after this. */
+  printerDisconnected: 2,
 };
 
 export const WAITING_TO_PRINT = ["paid", "dispatched", "awaiting_release", "released", "printing"];
@@ -63,6 +67,8 @@ export async function expireStaleJobs() {
       .eq("status", "pending");
   }
 
+  const failedForPrinter = await failJobsAtDisconnectedPrinters();
+
   const { data: stale, error: staleError } = await supabase
     .from("print_jobs")
     .select("id, status, shop_id")
@@ -71,24 +77,62 @@ export async function expireStaleJobs() {
     .limit(50);
   if (staleError) console.error("[retention] Could not read stale jobs", staleError);
 
-  let failedCount = 0;
+  let failedCount = failedForPrinter;
   for (const job of stale ?? []) {
-    const reason = `Not printed within ${RETENTION.waitingToPrint} minutes of payment.`;
-    // Conditional on the old status so a printer picking it up at the same moment wins cleanly.
-    const { data: failed } = await supabase
-      .from("print_jobs")
-      .update({ status: "print_failed", failure_reason: reason })
-      .eq("id", job.id)
-      .eq("status", job.status)
-      .select("id, razorpay_order_id, price_paise")
-      .maybeSingle();
-    if (!failed) continue;
-    failedCount++;
-    await refundFailedJob(failed);
-    await broadcastToKiosk(job.shop_id, { type: "print:failed", jobId: job.id, reason, sentAt: new Date().toISOString() });
+    if (await failAndRefund(job, `Not printed within ${RETENTION.waitingToPrint} minutes of payment.`)) failedCount++;
   }
 
   return { expired: expired?.length ?? 0, failed: failedCount };
+}
+
+async function failAndRefund(job: { id: string; status: string; shop_id: string }, reason: string) {
+  // Conditional on the old status so a printer picking it up at the same moment wins cleanly.
+  const { data: failed } = await getSupabase()
+    .from("print_jobs")
+    .update({ status: "print_failed", failure_reason: reason })
+    .eq("id", job.id)
+    .eq("status", job.status)
+    .select("id, razorpay_order_id, price_paise")
+    .maybeSingle();
+  if (!failed) return false;
+  await refundFailedJob(failed);
+  await broadcastToKiosk(job.shop_id, { type: "print:failed", jobId: job.id, reason, sentAt: new Date().toISOString() });
+  return true;
+}
+
+/**
+ * Paid jobs that haven't started printing, at a shop whose printer has been
+ * disconnected, are failed and refunded instead of waiting out the full window.
+ * Jobs already "printing" are left alone: paper may already be on its way.
+ */
+export async function failJobsAtDisconnectedPrinters() {
+  const supabase = getSupabase();
+  const { data: waiting, error } = await supabase
+    .from("print_jobs")
+    .select("id, status, shop_id")
+    .in("status", WAITING_TO_PRINT.filter((s) => s !== "printing"))
+    .lt("updated_at", minutesAgo(RETENTION.printerDisconnected))
+    .limit(50);
+  if (error) {
+    console.error("[retention] Could not read waiting jobs", error);
+    return 0;
+  }
+  if (!waiting?.length) return 0;
+  const shopIds = [...new Set(waiting.map((j) => j.shop_id))];
+  const [printers, { data: shops }] = await Promise.all([
+    primaryPrinters(supabase, shopIds),
+    supabase.from("shops").select("id, virtual_mode").in("id", shopIds),
+  ]);
+  const virtual = new Map((shops ?? []).map((s) => [s.id, !!s.virtual_mode]));
+  let count = 0;
+  for (const job of waiting) {
+    const isVirtual = virtual.get(job.shop_id);
+    // Unknown shop (lookup failed): don't refund on a guess; the 30-minute rule still applies.
+    if (isVirtual === undefined) continue;
+    if (printerProblem(printers.get(job.shop_id), isVirtual) !== "disconnected") continue;
+    if (await failAndRefund(job, PRINTER_DISCONNECTED_REASON)) count++;
+  }
+  return count;
 }
 
 /** Deletes documents of finished jobs and abandoned uploads. */
@@ -110,8 +154,9 @@ export async function purgeExpiredFiles() {
 export async function runCleanup() {
   const virtualAdvanced = await advancePendingVirtualJobs();
   const jobs = await expireStaleJobs();
+  const refundsRetried = await reconcileRefunds();
   const deletedFiles = await purgeExpiredFiles();
-  return { ...jobs, deletedFiles, virtualAdvanced };
+  return { ...jobs, deletedFiles, virtualAdvanced, refundsRetried };
 }
 
 let lastRun = 0;

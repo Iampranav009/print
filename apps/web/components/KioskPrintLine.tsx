@@ -133,8 +133,14 @@ function Tray({ job, progress, big }: { job: KioskJob; progress: number; big: bo
   );
 }
 
-function statusText(job: KioskJob, position: number) {
+function statusText(job: KioskJob, position: number, printerOffline: boolean) {
   if (position > 0) return { title: `#${position + 1} in line`, sub: "Waiting for the printer" };
+  if (printerOffline && job.status !== "printing" && job.status !== "printed" && job.status !== "awaiting_release") {
+    return {
+      title: "Printer not connected",
+      sub: "If it doesn't reconnect in about 2 minutes, this payment is refunded.",
+    };
+  }
   const pages = job.pages ? `${job.pages} page${job.pages === 1 ? "" : "s"}` : null;
   switch (job.status) {
     case "printing":
@@ -147,13 +153,13 @@ function statusText(job: KioskJob, position: number) {
   }
 }
 
-function Row({ job, position }: { job: KioskJob; position: number }) {
+function Row({ job, position, printerOffline }: { job: KioskJob; position: number; printerOffline: boolean }) {
   const big = position === 0;
   const progress = useEstimatedProgress(big ? job : { ...job, status: "dispatched" });
   const name = job.display_name || "Customer";
   const avatarSize = big ? 96 : 40;
   const ringSize = big ? avatarSize + 20 : 64;
-  const { title, sub } = statusText(job, position);
+  const { title, sub } = statusText(job, position, printerOffline);
   const done = big && progress >= 1;
 
   return (
@@ -233,10 +239,12 @@ export function KioskPrintLine({
   active,
   queue,
   returnCountdown,
+  printerOffline = false,
 }: {
   active: KioskJob;
   queue: KioskJob[];
   returnCountdown?: number | null;
+  printerOffline?: boolean;
 }) {
   const rows = [active, ...queue.filter((j) => j.id !== active.id)];
   const visible = rows.slice(0, MAX_VISIBLE);
@@ -257,7 +265,7 @@ export function KioskPrintLine({
       {visible.map((job, i) => (
         <div key={job.id} ref={refFor(job.id)}>
           <div className="pl-float" style={{ animationDelay: `${i * -1.1}s` }}>
-            <Row job={job} position={i} />
+            <Row job={job} position={i} printerOffline={printerOffline} />
           </div>
         </div>
       ))}

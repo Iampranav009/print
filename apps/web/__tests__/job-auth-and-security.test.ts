@@ -65,7 +65,13 @@ vi.mock("@/lib/supabase", () => ({
         return { select: () => ({ eq: () => ({ single: async () => ({ data: null, error: null }) }) }) };
       }
       if (table === "printers") {
-        return { select: () => ({ eq: () => ({ order: () => ({ limit: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) }) };
+        const livePrinter = { shop_id: SHOP_ID, mode: "real", online: true, status: "online", last_seen_at: new Date().toISOString() };
+        return {
+          select: () => ({
+            eq: () => ({ order: () => ({ limit: () => ({ maybeSingle: async () => ({ data: livePrinter, error: null }) }) }) }),
+            in: () => ({ order: async () => ({ data: [livePrinter], error: null }) }),
+          }),
+        };
       }
       if (table === "shops") {
         return {

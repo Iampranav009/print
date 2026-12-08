@@ -129,3 +129,7 @@ export function newSessionId(): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `s_${Date.now().toString(36)}_${rand}`;
 }
+
+/** Reason sent when a paid job is failed because the shop's printer is disconnected. */
+export const PRINTER_DISCONNECTED_REASON =
+  "The printer isn't connected. Your payment is being refunded — try again once the printer is connected.";
