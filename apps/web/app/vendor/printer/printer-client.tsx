@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { PrinterAssignments } from "@/components/vendor/PrinterAssignments";
 import { ConnectAppCard } from "@/components/vendor/ConnectAppCard";
+import { AgentUpdateCard } from "@/components/vendor/AgentUpdateNotice";
 import { usePolling } from "@/components/vendor/usePolling";
 import { PrinterModeToggle } from "@/components/vendor/PrinterModeToggle";
 import { PrinterConfigModal } from "@/components/vendor/PrinterConfigModal";
@@ -490,6 +491,8 @@ export function PrinterClient({ initialData }: PrinterClientProps) {
           <span>{toastMessage}</span>
         </div>
       )}
+
+      {mode === "real" && <AgentUpdateCard />}
 
       {mode === "real" && <ConnectAppCard connected={Boolean(data.status?.agent_connected)} />}
 

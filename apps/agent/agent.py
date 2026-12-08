@@ -24,6 +24,7 @@ from urllib.parse import urlparse, urlsplit, urlunsplit
 import requests
 
 import config as _config_mod
+from agent_version import AGENT_VERSION
 import job_queue
 import local_settings
 from printing.capabilities import discover_capabilities, FULL_DEFAULT
@@ -307,6 +308,9 @@ def _compute_heartbeat_printer_status(printer_name: str, discovered: list[dict])
     return "online"
 
 
+# The Windows 7 app is the only build made with Python 3.8, so that tells the two Windows builds apart.
+AGENT_VARIANT = "linux" if sys.platform != "win32" else ("win7" if sys.version_info[:2] <= (3, 8) else "windows")
+
 # Windows reports a printer as offline/error for a moment while it wakes, switches network
 # protocol or spools a job. Those blips must not flip the shop offline for customers.
 DISCOVERY_CACHE_SECONDS = 10   # reuse one printer scan for this long (each scan spawns PowerShell)
@@ -380,6 +384,8 @@ def heartbeat(printer_status: str = "online") -> dict:
             payload["discoveryError"] = True
             log.warning("Printer discovery failed; reporting the computer connection separately.")
         payload["printerName"] = current_printer
+        payload["agentVersion"] = AGENT_VERSION
+        payload["agentVariant"] = AGENT_VARIANT
         resolved_status = _compute_heartbeat_printer_status(current_printer, discovered)
         payload["printerStatus"] = resolved_status
 

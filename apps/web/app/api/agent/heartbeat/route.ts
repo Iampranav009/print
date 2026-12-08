@@ -10,6 +10,7 @@ import { getSupabase } from "@/lib/supabase";
 import { resolveAgentToken } from "@/lib/agent-auth";
 import { NextRequest } from "next/server";
 import { printerReady, type DiscoveredPrinter } from "@/lib/printer-presence";
+import { cleanAgentVariant } from "@/lib/agent-release";
 
 const VALID_PRINTER_STATUSES = new Set([
   "online",
@@ -31,6 +32,8 @@ export async function POST(req: NextRequest) {
     discoveredPrinters?: DiscoveredPrinter[];
     printerName?: string;
     discoveryError?: boolean;
+    agentVersion?: unknown;
+    agentVariant?: unknown;
   };
   try {
     const parsed = await req.json();
@@ -88,6 +91,17 @@ export async function POST(req: NextRequest) {
     .update({ last_heartbeat: now, status: "online" })
     .eq("id", agent.agentId);
   if (agentUpdateError) return Response.json({ error: "Could not save computer heartbeat" }, { status: 503 });
+
+  // Best effort: a database without migration 20261208000000 must not break heartbeats.
+  const agentVersion =
+    typeof body.agentVersion === "string" && /^\d+(\.\d+){0,3}$/.test(body.agentVersion) ? body.agentVersion : null;
+  if (agentVersion) {
+    const { error: versionError } = await supabase
+      .from("agents")
+      .update({ agent_version: agentVersion, agent_variant: cleanAgentVariant(body.agentVariant) })
+      .eq("id", agent.agentId);
+    if (versionError) console.warn("[agent/heartbeat] could not save app version:", versionError.message);
+  }
 
   if (printer?.id) {
     const { error: printerUpdateError } = await supabase

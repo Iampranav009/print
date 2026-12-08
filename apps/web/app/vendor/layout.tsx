@@ -10,6 +10,7 @@ import { getVendorMeData } from "@/lib/vendor-server";
 import { VendorSidebar } from "@/components/vendor/VendorSidebar";
 import { VendorTopBar } from "@/components/vendor/VendorTopBar";
 import { PlanBanner } from "@/components/vendor/PlanBanner";
+import { AgentUpdateModal } from "@/components/vendor/AgentUpdateNotice";
 
 export default async function VendorLayout({
   children,
@@ -105,6 +106,7 @@ export default async function VendorLayout({
         <main className="pb-dashboard-main flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-8">
           <div className="max-w-6xl mx-auto">
             <PlanBanner />
+            <AgentUpdateModal />
             {children}
           </div>
         </main>

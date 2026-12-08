@@ -1,6 +1,7 @@
 import type { User } from "@supabase/supabase-js";
 import { getSupabase } from "@/lib/supabase";
 import { printerReady } from "@/lib/printer-presence";
+import { agentUpdateInfo } from "@/lib/agent-release";
 
 export const HEARTBEAT_WINDOW_MS = 90_000;
 
@@ -128,7 +129,7 @@ export async function getVendorPrinterData(shopId: string) {
       .maybeSingle(),
     supabase
       .from("agents")
-      .select("id, status, last_heartbeat, platform")
+      .select("id, status, last_heartbeat, platform, agent_version, agent_variant")
       .eq("shop_id", shopId)
       .order("last_heartbeat", { ascending: false, nullsFirst: false })
       .limit(1),
@@ -147,7 +148,7 @@ export async function getVendorPrinterData(shopId: string) {
         platform: "windows",
         status: "offline",
       })
-      .select("id, status, last_heartbeat, platform")
+      .select("id, status, last_heartbeat, platform, agent_version, agent_variant")
       .maybeSingle();
     agent = newAgent;
   }
@@ -198,8 +199,10 @@ export async function getVendorPrinterData(shopId: string) {
           status: agent.status,
           platform: agent.platform,
           last_heartbeat: agent.last_heartbeat,
+          version: agent.agent_version ?? null,
         }
       : null,
+    update: agentUpdateInfo(agent),
     status: {
       mode: (printer?.mode ?? (shop.virtual_mode ? "test" : "real")) as "test" | "real",
       online,

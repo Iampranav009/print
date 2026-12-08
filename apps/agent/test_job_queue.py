@@ -521,6 +521,7 @@ class AgentQueueIntegrationTests(unittest.TestCase):
             agent._close_queue()
             posted = []
             with patch.object(agent, "print_file") as mock_reprint, \
+                 patch.object(agent.requests, "get", side_effect=RuntimeError("offline")), \
                  patch.object(agent.requests, "post", side_effect=lambda u, **kw: posted.append(kw["json"]) or Mock(status_code=200)):
                 self.assertTrue(agent.reconcile_startup_queue())
                 mock_reprint.assert_not_called()

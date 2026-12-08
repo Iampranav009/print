@@ -35,6 +35,15 @@ class ConnectivityTests(unittest.TestCase):
             self.assertEqual(self._beat(blip, 120), "online")
             self.assertEqual(self._beat(blip, 141), "offline")  # unavailable for over 20s
 
+    def test_heartbeat_reports_agent_version_and_build(self):
+        response = Mock(status_code=200)
+        response.json.return_value = {"printerConfig": {"os_printer_name": "Shop printer"}}
+        with patch.object(agent, "get_discovered_printers", return_value=[]), patch.object(agent.requests, "post", return_value=response) as post:
+            agent.heartbeat()
+        sent = post.call_args.kwargs["json"]
+        self.assertEqual(sent["agentVersion"], agent.AGENT_VERSION)
+        self.assertIn(sent["agentVariant"], ("windows", "win7", "linux"))
+
     def test_single_failed_heartbeat_does_not_show_disconnected(self):
         callback = Mock()
         with patch.object(agent, "DISCONNECT_AFTER_FAILURES", 3),              patch.object(agent, "get_discovered_printers", return_value=[]),              patch.object(agent.requests, "post", side_effect=RuntimeError("Offline")),              patch.object(agent, "CONNECTION_STATUS_HANDLER", callback):
