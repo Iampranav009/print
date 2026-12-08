@@ -930,6 +930,10 @@ def _call_print_file(
     return print_file(file_path, job)
 
 
+LONG_POLL_SECONDS = 3
+_poll_was_held = False  # True when the server honoured ?wait, so the next poll can follow immediately
+
+
 def poll_and_print() -> bool:
     """Poll once for a ready job and print it. Returns False on transient poll/network errors."""
     if _auth_revoked.is_set():
@@ -941,11 +945,15 @@ def poll_and_print() -> bool:
         headers = dict(HEADERS)
         default_printer = PRINTER_NAME
     try:
+        poll_started = time.monotonic()
+        # wait=3 asks the server to hold the request until a job is ready (older servers ignore it).
         resp = _http_get(
-            f"{api_base}/api/agent/jobs/next",
+            f"{api_base}/api/agent/jobs/next?wait={LONG_POLL_SECONDS}",
             headers=headers,
-            timeout=10,
+            timeout=LONG_POLL_SECONDS + 10,
         )
+        global _poll_was_held
+        _poll_was_held = time.monotonic() - poll_started >= LONG_POLL_SECONDS - 0.5
         if getattr(resp, "status_code", None) == 401:
             _mark_auth_revoked()
             return False
@@ -1200,7 +1208,9 @@ def main(stop_event: threading.Event | None = None) -> bool:
                 post_capabilities(caps, make_and_model)
                 last_cap_time = now
 
-            stop_event.wait(_backoff_delay(POLL_INTERVAL, poll_failures))
+            # After a held poll the wait already happened server-side; only pause briefly.
+            idle = 0.3 if (_poll_was_held and poll_failures == 0) else _backoff_delay(POLL_INTERVAL, poll_failures)
+            stop_event.wait(idle)
         return True
     except KeyboardInterrupt:
         log.info("HIMMER Agent stopped cleanly by user.")

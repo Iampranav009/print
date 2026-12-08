@@ -32,6 +32,12 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+// after() only works inside a request; run its callback right away in tests.
+vi.mock("next/server", async (orig) => ({
+  ...(await orig<typeof import("next/server")>()),
+  after: (fn: () => unknown) => void fn(),
+}));
+
 vi.mock("@/lib/retention", () => ({
   scheduleCleanup: vi.fn(),
 }));

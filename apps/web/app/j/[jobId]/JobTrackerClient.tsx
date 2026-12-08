@@ -62,6 +62,9 @@ const TERMINAL: JobStatus[] = [
   "expired",
 ];
 const POLL_INTERVAL = 4000;
+// Right after payment the status moves fast (paid -> printing -> printed), so poll quicker for a minute.
+const FAST_POLL_INTERVAL = 2000;
+const FAST_POLL_WINDOW = 60_000;
 const SLOW_THRESHOLD_MS = 3 * 60 * 1000;
 
 function formatPaise(p: number) {
@@ -238,10 +241,11 @@ export function JobTrackerClient({ jobId }: { jobId: string }) {
         // silent — offline banner shows
       }
       if (pollingRef.current) {
-        timerRef.current = setTimeout(() => void poll(), POLL_INTERVAL);
+        timerRef.current = setTimeout(() => void poll(), Date.now() - startedAt < FAST_POLL_WINDOW ? FAST_POLL_INTERVAL : POLL_INTERVAL);
       }
     }
 
+    const startedAt = Date.now();
     void poll();
     return () => {
       pollingRef.current = false;

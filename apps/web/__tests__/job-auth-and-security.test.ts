@@ -58,7 +58,15 @@ vi.mock("@/lib/cashfree", () => ({
 
 vi.mock("@/lib/supabase", () => ({
   getSupabase: () => ({
+    // /api/jobs now starts its independent lookups together, so these must exist even for early-exit cases.
+    storage: { from: () => ({ download: async () => ({ data: null, error: { message: "missing" } }) }) },
     from: (table: string) => {
+      if (table === "pricing") {
+        return { select: () => ({ eq: () => ({ single: async () => ({ data: null, error: null }) }) }) };
+      }
+      if (table === "printers") {
+        return { select: () => ({ eq: () => ({ order: () => ({ limit: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) }) };
+      }
       if (table === "shops") {
         return {
           select: () => ({

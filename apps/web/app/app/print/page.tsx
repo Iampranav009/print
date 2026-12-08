@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import React, { Suspense, useState, useEffect, useRef, useCallback, useId, useMemo, useSyncExternalStore } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import type { PrinterCapabilities, PriceBreakdown, PrintOptions } from "@printbuddy/shared";
+import type { PrinterCapabilities, PriceBreakdown, Pricing, PrintOptions } from "@printbuddy/shared";
 import { DEFAULT_CAPABILITIES } from "@printbuddy/shared";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import Link from "next/link";
@@ -18,6 +18,7 @@ import {
 } from "@/lib/kiosk-events";
 import { clearPendingShare, getPendingShare } from "@/lib/pending-share";
 import { dominantOrientation, imageToJpeg, isImageFile, isPdfFile } from "@/lib/print-files";
+import { computePrice, MAX_TOTAL_PAGES } from "@/lib/pricing";
 import {
   effectiveCollate,
   effectiveQuality,
@@ -72,6 +73,7 @@ const QRCodeSVG = dynamic(
 interface ShopData {
   shop: { id: string; name: string; location: string | null; virtual_mode?: boolean; cash_payments_enabled?: boolean; default_payment_method?: "online" | "cash"; online_payments_enabled?: boolean };
   capabilities: PrinterCapabilities | null;
+  pricing?: Pricing;
   printer_features?: { color_enabled: boolean; duplex_enabled: boolean };
   accepting_jobs?: boolean;
   accepting_reason?: string | null;
@@ -616,6 +618,37 @@ function PrintContent() {
         duplex: config.duplex,
         paper: config.paper,
       };
+      // The shop's rates are already on the page and computePrice is pure, so price instantly.
+      // /api/jobs recomputes server-side, so this only drives the display.
+      if (shopData?.pricing) {
+        try {
+          const breakdown = computePrice(
+            shopData.pricing,
+            {
+              copies: body.copies,
+              color: body.color,
+              orientation: config.orientation,
+              paper: body.paper,
+              duplex: body.duplex,
+              duplex_edge: config.duplex_edge,
+              pageRange: body.pageRange,
+              numberUp: body.numberUp,
+              collate: config.collate,
+              quality: "normal",
+              mediaType: body.mediaType,
+              reverse: false,
+              scaling: "none",
+              finishings: [],
+            } as PrintOptions,
+            body.pageCount,
+          );
+          setRawPriceResult({ pricePaise: breakdown.price_paise, breakdown });
+          setPriceState("ready");
+          return;
+        } catch {
+          // fall through to the server for the authoritative answer/error message
+        }
+      }
       const res = await fetch("/api/price-preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -729,18 +762,8 @@ function PrintContent() {
         throw new DOMException("Upload cancelled", "AbortError");
       }
 
-      // Start in the layout the document mostly uses; the customer can still change it.
-      const { PDFDocument } = await import("pdf-lib");
-      const detected = dominantOrientation(
-        await PDFDocument.load(await uploadableFile.arrayBuffer(), { ignoreEncryption: true })
-      );
-      if (controller.signal.aborted) {
-        throw new DOMException("Upload cancelled", "AbortError");
-      }
-      setConfig((c) => (c ? { ...c, orientation: detected } : c));
-
-      // Get signed upload URL for the (possibly merged) file
-      const res = await fetch("/api/uploads", {
+      // Ask for the signed upload URL while the browser parses the PDF locally.
+      const urlRequest = fetch("/api/uploads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -751,6 +774,23 @@ function PrintContent() {
           mimeType: uploadableFile.type,
         }),
       });
+      urlRequest.catch(() => undefined); // surfaced below; avoids an unhandled rejection if parsing throws first
+
+      // Start in the layout the document mostly uses; the customer can still change it.
+      // The same parse gives the page count, so no server round trip is needed for it.
+      const { PDFDocument } = await import("pdf-lib");
+      const parsed = await PDFDocument.load(await uploadableFile.arrayBuffer(), { ignoreEncryption: true });
+      const pageCount = parsed.getPageCount();
+      if (pageCount < 1 || pageCount > MAX_TOTAL_PAGES) {
+        throw new Error(`Document page count must be between 1 and ${MAX_TOTAL_PAGES}`);
+      }
+      const detected = dominantOrientation(parsed);
+      if (controller.signal.aborted) {
+        throw new DOMException("Upload cancelled", "AbortError");
+      }
+      setConfig((c) => (c ? { ...c, orientation: detected } : c));
+
+      const res = await urlRequest;
       if (!res.ok) throw new Error("Could not get upload URL");
       const { signedUrl, path, mime } = (await res.json()) as {
         signedUrl: string;
@@ -777,19 +817,6 @@ function PrintContent() {
         },
         controller.signal
       );
-
-      // Get page count
-      const countRes = await fetch("/api/uploads/page-count", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({ path }),
-      });
-      if (!countRes.ok) {
-        const failure = (await countRes.json().catch(() => ({}))) as { error?: string };
-        throw new Error(failure.error || "Could not count pages");
-      }
-      const { pageCount } = (await countRes.json()) as { pageCount: number };
 
       setFileState({ file: uploadableFile, path, mime, totalPages: pageCount });
       setUploadState("done");

@@ -24,3 +24,20 @@ Flow: scan QR -> upload PDF -> options and price -> pay -> agent prints.
 
 ## Not measured
 Authenticated end-to-end timings with a real PDF and payment, and SumatraPDF print time.
+
+---
+
+## Implemented (same day)
+
+No architecture or feature changes; every server-side check is still authoritative.
+
+| Change | Where | Effect |
+|---|---|---|
+| Functions pinned to Seoul (`icn1`), next to Supabase | `apps/web/vercel.json` | Each DB/storage call drops from ~0.25s (US east) to a few ms. Switch to `bom1` if the DB moves to Mumbai. |
+| Page count from the browser's own PDF parse; signed-URL request runs in parallel with it | `app/app/print/page.tsx` | Removes the `/api/uploads/page-count` download + re-parse round trip. Server still re-counts at job creation. |
+| Price computed locally from the shop's rates (`computePrice`), server fallback | `app/app/print/page.tsx` | Option changes update the price instantly; `/api/jobs` still recomputes. |
+| Shop/pricing/printer/subscription/file lookups run together; raw upload cleanup after the response; order update + payment upsert together | `app/api/jobs/route.ts` | Fewer serial round trips before Cashfree opens. Same error precedence. |
+| Agent long poll: `GET /api/agent/jobs/next?wait=3` holds until a job is ready (checks every 1s) | `agent/jobs/next/route.ts`, `apps/agent/agent.py` | Paid job reaches the printer in ~1s instead of up to ~3s. Old agents (no `wait`) behave as before. New exe needs the new web deploy first. |
+| Tracker polls every 2s for the first minute (was 4s) | `JobTrackerClient.tsx`, history `[jobId]/page.tsx` | Status flips show up sooner. |
+
+Not changed: `preparePrintPdf` still re-renders every PDF (it normalises paper size/margins, so skipping it would change print output); the payment webhook already dispatches the job first and does the rest after.

@@ -5,6 +5,9 @@ import { printerForJob } from "@/lib/printer-routing";
 import { RETENTION, minutesAgo, scheduleCleanup } from "@/lib/retention";
 import { refundFailedJob } from "@/lib/refunds";
 
+const MAX_WAIT_SECONDS = 5;
+const WAKE_CHECK_MS = 1000;
+
 export async function GET(req: NextRequest) {
   const agent = await resolveAgentToken(req.headers.get("authorization"));
   if (!agent) {
@@ -16,6 +19,26 @@ export async function GET(req: NextRequest) {
   // Jobs older than this are failed and refunded by the cleanup, never printed late
   // when a printer reconnects (and a long-stuck "printing" job no longer blocks the queue).
   const freshSince = minutesAgo(RETENTION.waitingToPrint);
+
+  // Opt-in long poll (?wait=N): hold the request until a job can be handed out, so a paid job
+  // reaches the printer within ~1s instead of up to a full poll interval. Agents that don't
+  // send the param get the immediate answer as before.
+  const wait = Math.min(Math.max(Number(req.nextUrl.searchParams.get("wait")) || 0, 0), MAX_WAIT_SECONDS);
+  if (wait > 0) {
+    const deadline = Date.now() + wait * 1000;
+    while (Date.now() < deadline) {
+      const [{ data: ready }, { data: busy }] = await Promise.all([
+        supabase.from("print_jobs").select("id").eq("shop_id", agent.shopId)
+          .in("status", ["dispatched", "released", "awaiting_release"]).gte("updated_at", freshSince)
+          .limit(1).maybeSingle(),
+        supabase.from("print_jobs").select("id").eq("shop_id", agent.shopId)
+          .eq("status", "printing").gte("updated_at", freshSince).limit(1).maybeSingle(),
+      ]);
+      if (ready && !busy) break;
+      if (req.signal.aborted) return Response.json({ job: null, announcements: [] });
+      await new Promise((r) => setTimeout(r, Math.min(WAKE_CHECK_MS, Math.max(deadline - Date.now(), 0))));
+    }
+  }
 
   // A physical printer has one active slot. Other paid jobs remain durable
   // in the database and become eligible when this job finishes.

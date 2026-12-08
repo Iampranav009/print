@@ -11,7 +11,7 @@ import {
   readCheckedBlobBytes,
 } from "@/lib/upload-security";
 import { PDFDocument } from "pdf-lib";
-import { NextRequest } from "next/server";
+import { after, NextRequest } from "next/server";
 import { scheduleCleanup } from "@/lib/retention";
 import { checkShopAcceptingJobs } from "@/lib/subscription";
 
@@ -135,18 +135,38 @@ export async function POST(req: NextRequest) {
   const supabase = getSupabase();
   scheduleCleanup();
 
-  const { data: shop, error: shopErr } = await supabase
-    .from("shops")
-    .select("id, status, virtual_mode, cash_payments_enabled, online_payments_enabled")
-    .eq("id", shopId)
-    .maybeSingle();
+  // Independent lookups run together (each is a cross-region round trip); the checks below
+  // still run in the original order so the same error wins as before.
+  const [shopRes, accepting, pricingRes, printerRes, downloadRes] = await Promise.all([
+    supabase
+      .from("shops")
+      .select("id, status, virtual_mode, cash_payments_enabled, online_payments_enabled")
+      .eq("id", shopId)
+      .maybeSingle(),
+    checkShopAcceptingJobs(supabase, shopId),
+    supabase
+      .from("pricing")
+      .select(
+        "bw_page_paise, color_page_paise, a3_multiplier, duplex_factor, min_charge_paise, media_type_surcharges"
+      )
+      .eq("shop_id", shopId)
+      .single(),
+    supabase
+      .from("printers")
+      .select("capabilities, color_enabled, duplex_enabled")
+      .eq("shop_id", shopId)
+      .order("id", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    supabase.storage.from("documents").download(filePath),
+  ]);
+  const { data: shop, error: shopErr } = shopRes;
   if (shopErr || !shop) {
     return Response.json({ error: "Shop not found" }, { status: 404 });
   }
   if (shop.status !== "active") {
     return Response.json({ error: "This shop is currently paused or inactive." }, { status: 403 });
   }
-  const accepting = await checkShopAcceptingJobs(supabase, shopId);
   if (!accepting.accepting) {
     return Response.json({ error: accepting.reason, code: accepting.code }, { status: 403 });
   }
@@ -163,25 +183,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { data: pricing, error: pricingErr } = await supabase
-    .from("pricing")
-    .select(
-      "bw_page_paise, color_page_paise, a3_multiplier, duplex_factor, min_charge_paise, media_type_surcharges"
-    )
-    .eq("shop_id", shopId)
-    .single();
+  const { data: pricing, error: pricingErr } = pricingRes;
 
   if (pricingErr || !pricing) {
     return Response.json({ error: "Shop pricing not found" }, { status: 404 });
   }
 
-  const { data: printer } = await supabase
-    .from("printers")
-    .select("capabilities, color_enabled, duplex_enabled")
-    .eq("shop_id", shopId)
-    .order("id", { ascending: true })
-    .limit(1)
-    .maybeSingle();
+  const { data: printer } = printerRes;
 
   const safeOptionsForValidation: PrintOptions = {
     copies: options.copies || 1,
@@ -216,9 +224,7 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: capError }, { status: 422 });
   }
 
-  const { data: fileData, error: fileErr } = await supabase.storage
-    .from("documents")
-    .download(filePath);
+  const { data: fileData, error: fileErr } = downloadRes;
 
   if (fileErr || !fileData) {
     return Response.json({ error: "File not found in storage" }, { status: 404 });
@@ -337,12 +343,14 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Remove the original raw upload once the print_jobs row points to the .layout.pdf
+  // Remove the original raw upload once the print_jobs row points to the .layout.pdf (after the response).
   if (printPath !== filePath) {
-    const { error: removeOrigErr } = await supabase.storage.from("documents").remove([filePath]);
-    if (removeOrigErr) {
-      console.error("[jobs] failed to delete original raw upload", { filePath, removeOrigErr });
-    }
+    after(async () => {
+      const { error: removeOrigErr } = await supabase.storage.from("documents").remove([filePath]);
+      if (removeOrigErr) {
+        console.error("[jobs] failed to delete original raw upload", { filePath, removeOrigErr });
+      }
+    });
   }
 
   // Optionally mint the Cashfree order in the same call. The mobile client
@@ -367,25 +375,26 @@ export async function POST(req: NextRequest) {
             : undefined,
       });
 
-      const { error: jobOrderUpdateErr } = await supabase
-        .from("print_jobs")
-        .update({
-          razorpay_order_id: order.orderId,
-          status: "awaiting_payment",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", job.id);
-
-      const { error: paymentUpsertErr } = await supabase.from("payments").upsert(
-        {
-          print_job_id: job.id,
-          razorpay_order_id: order.orderId,
-          amount_paise: breakdown.price_paise,
-          status: "pending",
-          payment_method: "online",
-        },
-        { onConflict: "print_job_id" }
-      );
+      const [{ error: jobOrderUpdateErr }, { error: paymentUpsertErr }] = await Promise.all([
+        supabase
+          .from("print_jobs")
+          .update({
+            razorpay_order_id: order.orderId,
+            status: "awaiting_payment",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", job.id),
+        supabase.from("payments").upsert(
+          {
+            print_job_id: job.id,
+            razorpay_order_id: order.orderId,
+            amount_paise: breakdown.price_paise,
+            status: "pending",
+            payment_method: "online",
+          },
+          { onConflict: "print_job_id" }
+        ),
+      ]);
 
       if (jobOrderUpdateErr || paymentUpsertErr) {
         console.error("[jobs] order DB sync failed", { jobOrderUpdateErr, paymentUpsertErr });
