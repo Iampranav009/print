@@ -131,6 +131,9 @@ export async function POST(req: NextRequest) {
   const displayName = typeof rawName === "string"
     ? rawName.trim().split(/\s+/)[0].slice(0, 32) || null
     : null;
+  // Only the provider's own https photo URL; never a client-supplied value.
+  const rawAvatar = user.user_metadata?.avatar_url ?? user.user_metadata?.picture;
+  const avatarUrl = typeof rawAvatar === "string" && /^https:\/\/\S{1,500}$/.test(rawAvatar) ? rawAvatar : null;
 
   const supabase = getSupabase();
   scheduleCleanup();
@@ -289,6 +292,7 @@ export async function POST(req: NextRequest) {
       shop_id: shopId,
       user_id: userId,
       display_name: displayName,
+      avatar_url: avatarUrl,
       file_path: printPath,
       file_mime: "application/pdf",
       pages: breakdown.selected_pages,
@@ -314,8 +318,16 @@ export async function POST(req: NextRequest) {
     };
   let { data: job, error: jobErr } = await supabase
     .from("print_jobs").insert(jobPayload).select("id").single();
+  const { avatar_url: _avatarNotMigrated, ...noAvatarPayload } = jobPayload;
+  void _avatarNotMigrated;
   if (["42703", "PGRST204"].includes(jobErr?.code ?? "")) {
-    const { display_name: _notYetMigrated, is_virtual: _virtualNotMigrated, ...legacyPayload } = jobPayload;
+    // The avatar migration may lag behind this deploy; keep the name working.
+    const retry = await supabase.from("print_jobs").insert(noAvatarPayload).select("id").single();
+    job = retry.data;
+    jobErr = retry.error;
+  }
+  if (["42703", "PGRST204"].includes(jobErr?.code ?? "")) {
+    const { display_name: _notYetMigrated, is_virtual: _virtualNotMigrated, ...legacyPayload } = noAvatarPayload;
     void _notYetMigrated;
     void _virtualNotMigrated;
     const fallback = await supabase.from("print_jobs").insert(legacyPayload).select("id").single();

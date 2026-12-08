@@ -35,6 +35,8 @@ interface DbJob {
   file_path?: string | null;
   file_name?: string | null;
   display_name?: string | null;
+  avatar_url?: string | null;
+  pages?: number | null;
   created_at: string;
   updated_at?: string;
   needs_attention?: boolean;
@@ -156,6 +158,8 @@ export default function KioskPage({
       price_paise: j.price_paise,
       file_name: j.file_path || j.file_name ? extractFileName(j.file_path || j.file_name) : undefined,
       display_name: j.display_name || "Customer",
+      avatar_url: j.avatar_url ?? null,
+      pages: j.pages ?? null,
       created_at: j.created_at,
       updated_at: j.updated_at,
       needs_attention: j.needs_attention,

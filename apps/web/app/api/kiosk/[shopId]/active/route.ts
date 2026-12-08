@@ -15,51 +15,47 @@ export async function GET(
   }
   const supabase = getSupabase();
   scheduleCleanup();
-  const results = await Promise.all([
+  const query = (cols: string) => Promise.all([
     supabase.from("print_jobs")
-      .select("id, shop_id, display_name, status, price_paise, created_at, updated_at")
+      .select(cols)
       .eq("shop_id", shopId)
       .in("status", ["dispatched", "awaiting_release", "released", "printing"])
       .order("updated_at", { ascending: true })
       .limit(50),
     supabase.from("print_jobs")
-      .select("id, shop_id, display_name, status, price_paise, created_at, updated_at")
+      .select(cols)
       .eq("shop_id", shopId)
       .in("status", ["printed", "print_failed", "refunded"])
       .order("updated_at", { ascending: false })
       .limit(3),
-    supabase.from("shops")
-      .select("kiosk_refresh_requested_at")
-      .eq("id", shopId)
-      .maybeSingle(),
   ]);
-  let { data: ready, error } = results[0];
-  let { data: recent } = results[1];
-  const { data: shop } = results[2];
-  // Keep the existing kiosk operational while the new name migration is
-  // being deployed. Its queue still works; labels fall back to Customer.
-  if (["42703", "PGRST204"].includes(error?.code ?? "")) {
-    const fallback = await Promise.all([
-      supabase.from("print_jobs")
-        .select("id, shop_id, status, price_paise, created_at, updated_at")
-        .eq("shop_id", shopId)
-        .in("status", ["dispatched", "awaiting_release", "released", "printing"])
-        .order("updated_at", { ascending: true }).limit(50),
-      supabase.from("print_jobs")
-        .select("id, shop_id, status, price_paise, created_at, updated_at")
-        .eq("shop_id", shopId)
-        .in("status", ["printed", "print_failed", "refunded"])
-        .order("updated_at", { ascending: false }).limit(3),
-    ]);
-    ready = (fallback[0].data ?? []).map((job) => ({ ...job, display_name: null }));
-    recent = (fallback[1].data ?? []).map((job) => ({ ...job, display_name: null }));
-    error = fallback[0].error;
+  const shopQuery = supabase.from("shops")
+    .select("kiosk_refresh_requested_at")
+    .eq("id", shopId)
+    .maybeSingle();
+  // Newest columns first; older schemas (migrations not yet applied) fall
+  // back so the queue keeps working and labels degrade to "Customer".
+  const base = "id, shop_id, status, price_paise, pages, created_at, updated_at";
+  let results = await query(`${base}, display_name, avatar_url`);
+  for (const cols of [`${base}, display_name`, base]) {
+    if (!["42703", "PGRST204"].includes(results[0].error?.code ?? "")) break;
+    results = await query(cols);
   }
+  const { data: shop } = await shopQuery;
+  type Row = {
+    id: string; shop_id: string; status: string; price_paise: number | null; pages: number | null;
+    created_at: string; updated_at: string; display_name?: string | null; avatar_url?: string | null;
+  };
+  const ready = results[0].data as Row[] | null;
+  const recent = results[1].data as Row[] | null;
+  const error = results[0].error;
   if (error) return Response.json({ error: "Queue unavailable" }, { status: 503 });
-  const safe = (job: NonNullable<typeof ready>[number]) => ({
+  const safe = (job: Row) => ({
     id: job.id,
     shop_id: job.shop_id,
     display_name: job.display_name || "Customer",
+    avatar_url: job.avatar_url ?? null,
+    pages: job.pages ?? null,
     status: job.status,
     price_paise: job.price_paise,
     created_at: job.created_at,

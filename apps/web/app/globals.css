@@ -232,6 +232,47 @@ textarea {
 }
 
 .hm-sheet-in { animation: hm-sheet-in 0.42s var(--ease-spring) both; }
+
+/* ── Kiosk print line ─────────────────────────────────────────────────── */
+@keyframes pl-row-in {
+  from { opacity: 0; transform: translateY(-24px) scale(0.96); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes pl-breathe {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.04); }
+}
+@keyframes pl-sheet {
+  0%   { transform: translateY(-110%); opacity: 0; }
+  15%  { opacity: 1; }
+  70%  { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(0); opacity: 0; }
+}
+@keyframes pl-check {
+  from { transform: scale(0.4); opacity: 0; }
+  to   { transform: scale(1); opacity: 1; }
+}
+@keyframes pl-shimmer {
+  from { background-position: -200% 0; }
+  to   { background-position: 200% 0; }
+}
+@keyframes pl-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-6px); }
+}
+.pl-float   { animation: pl-float 4.4s ease-in-out infinite; }
+.pl-row-in  { animation: pl-row-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.pl-breathe { animation: pl-breathe 2.4s ease-in-out infinite; }
+.pl-sheet   { animation: pl-sheet 1.8s cubic-bezier(0.45, 0, 0.2, 1) infinite; }
+.pl-check   { animation: pl-check 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.pl-shimmer {
+  background: linear-gradient(90deg, transparent 0%, rgba(99, 102, 241, 0.12) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: pl-shimmer 2.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-float, .pl-row-in, .pl-breathe, .pl-sheet, .pl-check, .pl-shimmer { animation: none; }
+}
 .hm-fade-in  { animation: hm-fade-in 0.24s ease-out both; }
 
 .pb-dashboard-main {

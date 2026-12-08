@@ -12,12 +12,15 @@ import {
 } from "lucide-react";
 import { type JobStatus } from "./StatusPill";
 import { DocumentUploadIcon } from "./DocumentUploadIcon";
+import { KioskPrintLine } from "./KioskPrintLine";
 
 export interface KioskJob {
   id: string;
   shop_id: string;
   shop_name?: string;
   display_name?: string;
+  avatar_url?: string | null;
+  pages?: number | null;
   status: JobStatus;
   price_paise?: number;
   file_name?: string;
@@ -219,6 +222,18 @@ export function KioskStatus({
             </span>
           </div>
         </HeroFrame>
+      </div>
+    );
+  }
+
+  // ── Paid work: the animated print line (avatar left, tray right) ───────
+  if (
+    ["paid", "dispatched", "printing", "awaiting_release", "printed"].includes(activeJob.status) &&
+    !activeJob.needs_attention
+  ) {
+    return (
+      <div className="flex h-full w-full items-center">
+        <KioskPrintLine active={activeJob} queue={queuedJobs} returnCountdown={returnCountdown} />
       </div>
     );
   }
