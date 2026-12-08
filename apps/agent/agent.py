@@ -307,6 +307,60 @@ def _compute_heartbeat_printer_status(printer_name: str, discovered: list[dict])
     return "online"
 
 
+# Windows reports a printer as offline/error for a moment while it wakes, switches network
+# protocol or spools a job. Those blips must not flip the shop offline for customers.
+DISCOVERY_CACHE_SECONDS = 10   # reuse one printer scan for this long (each scan spawns PowerShell)
+DISCOVERY_STALE_OK_SECONDS = 60  # if a scan fails (spooler busy while printing), reuse the last good one
+OFFLINE_GRACE_SECONDS = 20     # a printer must look unavailable this long before we report it so
+_discovery_cache: tuple[float, list[dict] | None] = (0.0, None)
+_unavailable_since: float | None = None
+DISCONNECT_AFTER_FAILURES = 3  # one dropped heartbeat (Wi-Fi blip, slow server) must not show "disconnected"
+_heartbeat_failures = 0
+
+
+def _reset_presence_state() -> None:
+    global _discovery_cache, _unavailable_since, _heartbeat_failures
+    _discovery_cache = (0.0, None)
+    _unavailable_since = None
+    _heartbeat_failures = 0
+
+
+def _discover_printers_cached() -> list[dict]:
+    global _discovery_cache
+    now = time.monotonic()
+    cached_at, cached = _discovery_cache
+    if cached is not None and now - cached_at < DISCOVERY_CACHE_SECONDS:
+        return cached
+    try:
+        found = get_discovered_printers()
+    except Exception:
+        if cached is not None and now - cached_at < DISCOVERY_STALE_OK_SECONDS:
+            log.warning("Printer scan failed; using the previous result.")
+            return cached
+        raise
+    _discovery_cache = (now, found)
+    return found
+
+
+def _apply_offline_grace(printer_name: str, discovered: list[dict], status: str) -> tuple[list[dict], str]:
+    """Keep a selected printer 'online' until it has looked unavailable for OFFLINE_GRACE_SECONDS."""
+    global _unavailable_since
+    if status == "online":
+        _unavailable_since = None
+        return discovered, status
+    now = time.monotonic()
+    if _unavailable_since is None:
+        _unavailable_since = now
+    installed = any(p.get("name") == printer_name for p in discovered)
+    if installed and now - _unavailable_since < OFFLINE_GRACE_SECONDS:
+        patched = [
+            {**p, "available": True, "status": "ready"} if p.get("name") == printer_name else p
+            for p in discovered
+        ]
+        return patched, "online"
+    return discovered, status
+
+
 def heartbeat(printer_status: str = "online") -> dict:
     global PRINTER_NAME, _last_known_caps
     try:
@@ -317,7 +371,9 @@ def heartbeat(printer_status: str = "online") -> dict:
 
         payload: dict = {"printerStatus": printer_status}
         try:
-            discovered = get_discovered_printers()
+            discovered = _discover_printers_cached()
+            resolved = _compute_heartbeat_printer_status(current_printer, discovered)
+            discovered, _ = _apply_offline_grace(current_printer, discovered, resolved)
             payload["discoveredPrinters"] = discovered
         except Exception:
             discovered = []
@@ -338,6 +394,8 @@ def heartbeat(printer_status: str = "online") -> dict:
             return {}
         resp.raise_for_status()
         data = resp.json()
+        global _heartbeat_failures
+        _heartbeat_failures = 0
         if CONNECTION_STATUS_HANDLER:
             CONNECTION_STATUS_HANDLER({
                 **data,
@@ -360,7 +418,8 @@ def heartbeat(printer_status: str = "online") -> dict:
         if _status_code_from_exc(e) == 401:
             _mark_auth_revoked()
             return {}
-        if CONNECTION_STATUS_HANDLER:
+        _heartbeat_failures += 1
+        if CONNECTION_STATUS_HANDLER and _heartbeat_failures >= DISCONNECT_AFTER_FAILURES:
             CONNECTION_STATUS_HANDLER({"connected": False})
         log.warning("Heartbeat failed: %s", scrub_text(str(e)))
         return {}

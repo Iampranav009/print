@@ -9,6 +9,57 @@ from printing.windows_printer import print_windows
 
 
 class ConnectivityTests(unittest.TestCase):
+    def setUp(self):
+        # The presence smoothing has its own tests below; the others check raw reporting.
+        agent._reset_presence_state()
+        for name, value in (("DISCOVERY_CACHE_SECONDS", 0), ("DISCOVERY_STALE_OK_SECONDS", 0), ("OFFLINE_GRACE_SECONDS", 0), ("DISCONNECT_AFTER_FAILURES", 1)):
+            patcher = patch.object(agent, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _beat(self, discovered, now):
+        response = Mock(status_code=200)
+        response.json.return_value = {"printerConfig": {"os_printer_name": "Shop printer"}}
+        with patch.object(agent, "PRINTER_NAME", "Shop printer"),              patch.object(agent, "get_discovered_printers", return_value=discovered),              patch.object(agent.time, "monotonic", return_value=now),              patch.object(agent.requests, "post", return_value=response) as post:
+            agent.heartbeat()
+            return post.call_args.kwargs["json"]["printerStatus"]
+
+    def test_brief_offline_blip_is_not_reported_but_a_lasting_one_is(self):
+        blip = [{"name": "Shop printer", "available": False, "status": "offline"}]
+        ready = [{"name": "Shop printer", "available": True, "status": "ready"}]
+        with patch.object(agent, "OFFLINE_GRACE_SECONDS", 20):
+            self.assertEqual(self._beat(ready, 100), "online")
+            self.assertEqual(self._beat(blip, 105), "online")   # first bad reading
+            self.assertEqual(self._beat(blip, 115), "online")   # still inside the grace window
+            self.assertEqual(self._beat(ready, 118), "online")  # recovered: timer resets
+            self.assertEqual(self._beat(blip, 120), "online")
+            self.assertEqual(self._beat(blip, 141), "offline")  # unavailable for over 20s
+
+    def test_single_failed_heartbeat_does_not_show_disconnected(self):
+        callback = Mock()
+        with patch.object(agent, "DISCONNECT_AFTER_FAILURES", 3),              patch.object(agent, "get_discovered_printers", return_value=[]),              patch.object(agent.requests, "post", side_effect=RuntimeError("Offline")),              patch.object(agent, "CONNECTION_STATUS_HANDLER", callback):
+            agent.heartbeat()
+            agent.heartbeat()
+            callback.assert_not_called()
+            agent.heartbeat()
+            callback.assert_called_once_with({"connected": False})
+
+    def test_scan_failure_reuses_last_good_scan_then_gives_up(self):
+        ready = [{"name": "Shop printer", "available": True, "status": "ready"}]
+        with patch.object(agent, "DISCOVERY_STALE_OK_SECONDS", 60):
+            with patch.object(agent, "get_discovered_printers", return_value=ready), patch.object(agent.time, "monotonic", return_value=100):
+                self.assertEqual(agent._discover_printers_cached(), ready)
+            with patch.object(agent, "get_discovered_printers", side_effect=RuntimeError("busy")), patch.object(agent.time, "monotonic", return_value=130):
+                self.assertEqual(agent._discover_printers_cached(), ready)
+            with patch.object(agent, "get_discovered_printers", side_effect=RuntimeError("busy")), patch.object(agent.time, "monotonic", return_value=170):
+                with self.assertRaises(RuntimeError):
+                    agent._discover_printers_cached()
+
+    def test_printing_state_bit_is_not_treated_as_offline(self):
+        row = {"Name": "Shop printer", "PrinterStatus": 4, "PrinterState": 0x400, "WorkOffline": False}
+        self.assertEqual(discovery._classify_win_cim_printer(row), ("ready", True))
+        self.assertEqual(discovery._classify_win7_status_bits(0x400), ("ready", True))
+        self.assertEqual(discovery._classify_win7_status_bits(0x1000), ("offline", False))
     def test_offline_printer_is_rejected_before_sumatra_runs(self):
         with patch("printing.windows_printer.printer_availability", return_value=(False, "Printer is offline")), patch("printing.windows_printer.subprocess.run") as run:
             self.assertEqual(print_windows("Canon", "test.pdf", {}), (False, "Printer is offline"))
