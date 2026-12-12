@@ -11,7 +11,6 @@ import {
   Printer,
   Wallet,
   Store,
-  MailPlus,
   ShieldCheck,
   CreditCard,
   LogOut,
@@ -30,8 +29,7 @@ export type AdminSection =
   | "vendors"
   | "subscriptions"
   | "printers"
-  | "shops"
-  | "invites";
+  | "shops";
 
 interface AdminSidebarProps {
   active: AdminSection;
@@ -50,7 +48,6 @@ const NAV_ITEMS: { id: AdminSection; label: string; icon: React.ElementType }[] 
   { id: "subscriptions", label: "Subscriptions", icon: CreditCard },
   { id: "printers", label: "Printers", icon: Printer },
   { id: "shops", label: "Shops", icon: Store },
-  { id: "invites", label: "Vendor invites", icon: MailPlus },
 ];
 
 function NavItem({

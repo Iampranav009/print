@@ -45,12 +45,6 @@ export type EnrichedShop = {
     phone: string | null;
     address: string | null;
   } | null;
-  invite?: {
-    email: string | null;
-    token: string;
-    expires_at: string;
-    claimed_at: string | null;
-  } | null;
   pricing?: {
     bw_page_paise: number;
     color_page_paise: number;
@@ -160,14 +154,10 @@ export function ShopDetailsModal({ open, onClose, shop }: ShopDetailsModalProps)
 
   if (!shop) return null;
 
-  const email = shop.owner_email || shop.owner?.email || shop.contact_email || shop.invite?.email;
+  const email = shop.owner_email || shop.owner?.email || shop.contact_email;
   const phone = shop.owner_phone || shop.owner?.phone || shop.contact_phone;
   const name = shop.owner_name || shop.owner?.name;
   const isClaimed = shop.is_claimed ?? !!shop.owner;
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const inviteLink = shop.invite?.token
-    ? `${origin}/vendor/claim?token=${shop.invite.token}`
-    : null;
 
   const agentIsOnline =
     shop.agent?.status === "online" &&
@@ -302,23 +292,9 @@ export function ShopDetailsModal({ open, onClose, shop }: ShopDetailsModalProps)
             </div>
           </div>
 
-          {/* Pending Invite info for unclaimed shops */}
           {!isClaimed && (
-            <div className="mt-3 pt-3 border-t border-zinc-100 bg-amber-50/60 -mx-4 -mb-4 p-4 rounded-b-xl space-y-2">
-              <p className="text-xs text-amber-800 font-medium">
-                This shop has not been claimed yet.
-                {shop.invite?.email ? ` An invite was sent to ${shop.invite.email}.` : ""}
-              </p>
-              {inviteLink && (
-                <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-amber-200">
-                  <span className="text-xs text-zinc-600 truncate font-mono">{inviteLink}</span>
-                  <CopyableItem text={inviteLink} label="invite link">
-                    <span className="text-xs font-semibold text-indigo-600 whitespace-nowrap">
-                      Copy link
-                    </span>
-                  </CopyableItem>
-                </div>
-              )}
+            <div className="mt-3 pt-3 border-t border-zinc-100 bg-amber-50/60 -mx-4 -mb-4 p-4 rounded-b-xl">
+              <p className="text-xs text-amber-800 font-medium">This shop has no owner account.</p>
             </div>
           )}
         </div>

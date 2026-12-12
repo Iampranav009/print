@@ -26,7 +26,6 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   subscriptions: "Subscriptions",
   printers: "Printers",
   shops: "Shops",
-  invites: "Vendor invites",
 };
 
 const VALID_SECTIONS: AdminSection[] = [
@@ -38,7 +37,6 @@ const VALID_SECTIONS: AdminSection[] = [
   "subscriptions",
   "printers",
   "shops",
-  "invites",
 ];
 
 export function AdminDashboardShell({ adminEmail }: Props) {
@@ -127,8 +125,7 @@ export function AdminDashboardShell({ adminEmail }: Props) {
             {section === "vendors" && <AdminVendors />}
             {section === "subscriptions" && <AdminSubscriptions />}
             {section === "printers" && <AdminPrinters />}
-            {section === "shops" && <AdminSections showShopsOnly />}
-            {section === "invites" && <AdminSections showInvitesOnly />}
+            {section === "shops" && <AdminSections />}
           </div>
         </main>
       </div>

@@ -197,19 +197,18 @@ describe("safeAuthNext & proxy redirect safety", () => {
     if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
     else process.env.NEXT_PUBLIC_APP_URL = prevUrl;
   });
-  it("FE-01: sets x-pathname and avoids redirect loops on vendor public/onboarding/claim routes", async () => {
+  it("FE-01: sets x-pathname and avoids redirect loops on vendor public/onboarding routes", async () => {
     const { proxy } = await import("../proxy");
     for (const p of [
       "/vendor/login",
       "/vendor/onboarding",
-      "/vendor/claim",
       "/vendor/privacy",
       "/vendor/terms",
     ]) {
       const req = new NextRequest(`https://www.himmer.in${p}`);
       const res = await proxy(req);
       // When authenticated (mocked above): /vendor/login redirects to /vendor;
-      // /vendor/onboarding, /vendor/claim, /vendor/privacy, /vendor/terms pass through (200)
+      // /vendor/onboarding, /vendor/privacy, /vendor/terms pass through (200)
       // with x-pathname propagated onto the forwarded request headers.
       if (p === "/vendor/login") {
         expect(res.status).toBe(307);
@@ -225,7 +224,7 @@ describe("safeAuthNext & proxy redirect safety", () => {
     const { proxy } = await import("../proxy");
     mockGetClaims.mockResolvedValue({ data: { claims: null } });
     try {
-      for (const p of ["/vendor", "/vendor/printer", "/vendor/onboarding", "/vendor/claim"]) {
+      for (const p of ["/vendor", "/vendor/printer", "/vendor/onboarding"]) {
         const res = await proxy(new NextRequest(`https://www.himmer.in${p}`));
         expect(res.status).toBe(307);
         expect(res.headers.get("location")).toBe(

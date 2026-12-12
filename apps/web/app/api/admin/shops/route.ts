@@ -42,7 +42,6 @@ export async function GET() {
     { data: printersList },
     { data: agentsList },
     { data: bankList },
-    { data: invitesList },
     { data: jobsList },
   ] = await Promise.all([
     ownerIds.length
@@ -59,9 +58,6 @@ export async function GET() {
       : Promise.resolve({ data: [] }),
     shopIds.length
       ? supabase.from("vendor_bank_details").select("shop_id, bank_name, account_holder_name, ifsc_code, verified").in("shop_id", shopIds)
-      : Promise.resolve({ data: [] }),
-    shopIds.length
-      ? supabase.from("vendor_invites").select("shop_id, email, token, expires_at, created_at, claimed_at").in("shop_id", shopIds).order("created_at", { ascending: false })
       : Promise.resolve({ data: [] }),
     shopIds.length
       ? supabase.from("print_jobs").select("shop_id, price_paise, pages, copies, status").in("shop_id", shopIds).in("status", PAID_STATUSES)
@@ -101,12 +97,6 @@ export async function GET() {
 
   const agentMap = new Map((agentsList ?? []).map((a) => [a.shop_id, a]));
 
-  const inviteMap = new Map<string, NonNullable<typeof invitesList>[number][]>();
-  for (const inv of invitesList ?? []) {
-    const list = inviteMap.get(inv.shop_id) ?? [];
-    list.push(inv);
-    inviteMap.set(inv.shop_id, list);
-  }
 
   const statsMap = new Map<string, { revenue_paise: number; prints: number; jobs_count: number }>();
   for (const j of jobsList ?? []) {
@@ -120,11 +110,8 @@ export async function GET() {
   const enrichedShops = (shops ?? []).map((s) => {
     const profile = s.owner_id ? profileMap.get(s.owner_id) : null;
     const authUser = s.owner_id ? authUserMap.get(s.owner_id) : null;
-    const shopInvites = inviteMap.get(s.id) ?? [];
-    const latestInvite = shopInvites[0] ?? null;
 
-    // Resolve owner email: auth user email -> contact_email -> pending invite email
-    const ownerEmail = authUser?.email ?? s.contact_email ?? latestInvite?.email ?? null;
+    const ownerEmail = authUser?.email ?? s.contact_email ?? null;
     const ownerPhone = profile?.phone ?? s.contact_phone ?? s.owner_phone ?? authUser?.phone ?? null;
     const ownerName =
       profile?.full_name ??
@@ -144,14 +131,6 @@ export async function GET() {
             name: ownerName,
             phone: ownerPhone,
             address: profile?.address ?? null,
-          }
-        : null,
-      invite: latestInvite
-        ? {
-            email: latestInvite.email,
-            token: latestInvite.token,
-            expires_at: latestInvite.expires_at,
-            claimed_at: latestInvite.claimed_at,
           }
         : null,
       pricing: pricingMap.get(s.id) ?? null,

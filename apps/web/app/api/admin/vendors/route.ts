@@ -1,6 +1,5 @@
 // GET /api/admin/vendors — list every vendor (owner) with their shop, contact,
-// and lifetime revenue snapshot. Vendors without a claimed shop are omitted;
-// use /api/admin/invites for the invite-pipeline view.
+// and lifetime revenue snapshot. Shops without an owner are omitted.
 
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";

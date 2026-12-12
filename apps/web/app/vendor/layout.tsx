@@ -31,11 +31,8 @@ export default async function VendorLayout({
     return <>{children}</>;
   }
 
-  const isOnboardingOrClaim =
-    pathname === "/vendor/onboarding" ||
-    pathname.startsWith("/vendor/onboarding/") ||
-    pathname === "/vendor/claim" ||
-    pathname.startsWith("/vendor/claim/");
+  const isOnboarding =
+    pathname === "/vendor/onboarding" || pathname.startsWith("/vendor/onboarding/");
 
   const supabase = await createClient();
   const {
@@ -50,8 +47,8 @@ export default async function VendorLayout({
     );
   }
 
-  // If already on onboarding or claim, render children directly without redirect loop or sidebar
-  if (isOnboardingOrClaim) {
+  // Already on onboarding: render children directly, without redirect loop or sidebar
+  if (isOnboarding) {
     return <>{children}</>;
   }
 
