@@ -1,7 +1,7 @@
 // The newest desktop app. Bump LATEST_AGENT_VERSION together with apps/agent/agent_version.py and
 // the two exes in public/downloads. This file ships in the same Vercel deploy as the exes, so
 // vendors see the "update available" notice exactly when the new files are live.
-export const LATEST_AGENT_VERSION = "1.2.0";
+export const LATEST_AGENT_VERSION = "1.2.1";
 
 export type AgentVariant = "windows" | "win7" | "linux";
 

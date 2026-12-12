@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import struct
+import time
 import zipfile
 import requests
 from local_settings import CONFIG_DIR, ensure_config_dir
@@ -61,6 +62,13 @@ def ensure_print_support() -> Path:
     return target
 
 
+def stop_running_agent() -> None:
+    # The installer is HIMMER-Setup.exe, so matching the image name only hits the installed agent.
+    # Paid jobs live in the agent's SQLite queue and resume when the new agent starts.
+    subprocess.run(["taskkill", "/F", "/T", "/IM", "HIMMER.exe"], capture_output=True, timeout=15,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 def install_app() -> Path:
     if not getattr(sys, "frozen", False):
         raise RuntimeError("Use the Windows download to install HIMMER.")
@@ -70,7 +78,16 @@ def install_app() -> Path:
         try:
             shutil.copy2(sys.executable, destination)
         except PermissionError:
-            raise RuntimeError("HIMMER is already open. Quit it from the Windows tray, then reopen this installer.") from None
+            stop_running_agent()
+            for _ in range(10):  # Windows can take a moment to release the exe after the kill.
+                time.sleep(0.5)
+                try:
+                    shutil.copy2(sys.executable, destination)
+                    break
+                except PermissionError:
+                    continue
+            else:
+                raise RuntimeError("HIMMER is still open. Quit it from the Windows tray, then reopen this installer.") from None
     ensure_print_support()
     return destination
 

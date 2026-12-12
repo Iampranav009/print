@@ -25,3 +25,6 @@ apps/web/.ds-src-mirror/
 supabase/.temp/
 .playwright-cli/
 output/
+
+# PyInstaller work folder when run from apps/agent directly
+apps/agent/build/
