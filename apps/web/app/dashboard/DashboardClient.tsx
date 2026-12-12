@@ -3,9 +3,8 @@
 import { useState, useEffect, useCallback } from "react";
 import type { JobStatus, PrinterCapabilities, CapabilitiesSource } from "@printbuddy/shared";
 
-const IS_TEST_MODE =
-  typeof window !== "undefined" &&
-  process.env.NEXT_PUBLIC_CASHFREE_ENV === "sandbox";
+// Same value on server and browser (NEXT_PUBLIC_ is inlined); a window check here caused a hydration mismatch.
+const IS_TEST_MODE = process.env.NEXT_PUBLIC_CASHFREE_ENV === "sandbox";
 
 interface AdminShopOption {
   id: string;
