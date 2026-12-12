@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, XCircle, Store, AlertCircle, Loader2 } from "lucide-react";
+import { CheckCircle2, XCircle, Store, Loader2 } from "lucide-react";
 
 /* ─── Step types ─── */
 type Step = 1 | 2 | 3;
@@ -192,7 +192,7 @@ function StepProfile({
   );
 }
 
-/* ─── Step 2: Shop Claim ─── */
+/* ─── Step 2: Create shop ─── */
 function StepShop({
   existingShop,
   onNext,
@@ -200,69 +200,38 @@ function StepShop({
   existingShop: { id: string; name: string; location: string | null } | null;
   onNext: () => void;
 }) {
-  const [inviteInput, setInviteInput] = useState("");
+  const [shopName, setShopName] = useState("");
+  const [location, setLocation] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [claimedShop, setClaimedShop] = useState(existingShop);
-  const [showNoInviteCard, setShowNoInviteCard] = useState(false);
+  const [createdShop, setCreatedShop] = useState(existingShop);
 
-  // Extract token from input (supports raw token or full claim URL)
-  const extractToken = (val: string): string => {
-    const trimmed = val.trim();
-    try {
-      const url = new URL(trimmed);
-      const t = url.searchParams.get("token");
-      if (t) return t;
-    } catch {
-      // not a full url
-    }
-    const match = trimmed.match(/[?&]token=([a-zA-Z0-9_-]+)/);
-    if (match) return match[1];
-    return trimmed;
-  };
-
-  const handleClaim = async (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const token = extractToken(inviteInput);
-    if (!token) {
-      setError("Please paste a valid invite link or token.");
-      return;
-    }
-
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/vendor/claim", {
+      const res = await fetch("/api/vendor/shop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify({ name: shopName.trim(), location: location.trim() }),
       });
-
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ?? "Failed to claim shop with this invite.");
-      }
-
-      // Fetch fresh shop info
-      const meRes = await fetch("/api/vendor/me");
-      if (meRes.ok) {
-        const meData = await meRes.json();
-        setClaimedShop(meData.shop);
-      }
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Failed to create your shop.");
+      setCreatedShop(body.shop);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to claim shop");
+      setError(err instanceof Error ? err.message : "Failed to create your shop");
     } finally {
       setLoading(false);
     }
   };
 
-  // Already claimed shop case
-  if (claimedShop) {
+  if (createdShop) {
     return (
       <div className="space-y-6 text-left">
         <div>
-          <h2 className="text-xl font-bold text-zinc-900">Your connected shop</h2>
-          <p className="text-sm text-zinc-500 mt-1">Your account is successfully linked to this shop.</p>
+          <h2 className="text-xl font-bold text-zinc-900">Your shop</h2>
+          <p className="text-sm text-zinc-500 mt-1">Your account is linked to this shop.</p>
         </div>
 
         <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-100 flex items-start gap-3.5">
@@ -270,8 +239,8 @@ function StepShop({
             <Store className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-zinc-900">{claimedShop.name}</h3>
-            <p className="text-sm text-zinc-500">{claimedShop.location || "Location not set yet"}</p>
+            <h3 className="text-base font-semibold text-zinc-900">{createdShop.name}</h3>
+            <p className="text-sm text-zinc-500">{createdShop.location || "Location not set yet"}</p>
           </div>
         </div>
 
@@ -280,83 +249,70 @@ function StepShop({
           onClick={onNext}
           className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
         >
-          Continue to bank details
+          Continue to payout details
         </button>
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
+    <form onSubmit={handleCreate} className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-zinc-900">Connect your shop</h2>
+        <h2 className="text-xl font-bold text-zinc-900">Set up your shop</h2>
         <p className="text-sm text-zinc-500 mt-1">
-          Have you been invited to a shop? Paste your invite link or token below.
+          This is the name customers see when they scan your QR code. You can change it later.
         </p>
       </div>
 
-      <form onSubmit={handleClaim} className="space-y-4">
-        <div>
-          <label htmlFor="ob-invite-token" className="block text-sm font-medium text-zinc-700 mb-1.5">
-            Invite link or token
-          </label>
-          <input
-            id="ob-invite-token"
-            type="text"
-            required
-            value={inviteInput}
-            onChange={(e) => setInviteInput(e.target.value)}
-            placeholder="https://himmer.in/vendor/claim?token=... or token"
-            className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-            aria-required="true"
-          />
-        </div>
-
-        {error && <InlineError message={error} />}
-
-        <button
-          type="submit"
-          disabled={loading || !inviteInput.trim()}
-          className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 flex items-center justify-center gap-2"
-        >
-          {loading ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Claiming shop…
-            </>
-          ) : (
-            "Claim shop"
-          )}
-        </button>
-      </form>
-
-      {/* "I don't have an invite" toggle */}
-      <div className="pt-2 text-center">
-        <button
-          type="button"
-          onClick={() => setShowNoInviteCard((prev) => !prev)}
-          className="text-xs text-indigo-600 hover:text-indigo-800 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
-        >
-          {showNoInviteCard ? "Hide help" : "I don't have an invite link"}
-        </button>
+      <div>
+        <label htmlFor="ob-shop-name" className="block text-sm font-medium text-zinc-700 mb-1.5">
+          Shop name <span className="text-red-500" aria-hidden="true">*</span>
+        </label>
+        <input
+          id="ob-shop-name"
+          type="text"
+          required
+          maxLength={160}
+          value={shopName}
+          onChange={(e) => setShopName(e.target.value)}
+          placeholder="Sai Xerox & Print"
+          className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+          aria-required="true"
+        />
       </div>
 
-      {showNoInviteCard && (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-left space-y-2 text-xs text-amber-800">
-          <div className="flex items-center gap-2 font-semibold">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-            Need an invite?
-          </div>
-          <p>
-            Shops on HIMMER are currently onboarded by our operations team. If you operate a print shop and wish to join the network, please contact us at{" "}
-            <a href="mailto:support@himmer.in" className="underline font-medium">
-              support@himmer.in
-            </a>{" "}
-            or speak to your HIMMER administrator to receive your invite link.
-          </p>
-        </div>
-      )}
-    </div>
+      <div>
+        <label htmlFor="ob-shop-location" className="block text-sm font-medium text-zinc-700 mb-1.5">
+          Area / landmark <span className="text-xs font-normal text-zinc-400">(optional)</span>
+        </label>
+        <input
+          id="ob-shop-location"
+          type="text"
+          maxLength={300}
+          value={location}
+          onChange={(e) => setLocation(e.target.value)}
+          placeholder="Near College Gate, FC Road, Pune"
+          className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+        />
+      </div>
+
+      {error && <InlineError message={error} />}
+
+      <button
+        type="submit"
+        disabled={loading || !shopName.trim()}
+        className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 flex items-center justify-center gap-2"
+      >
+        {loading ? (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Creating shop…
+          </>
+        ) : (
+          "Create shop"
+        )}
+      </button>
+    </form>
   );
 }
 

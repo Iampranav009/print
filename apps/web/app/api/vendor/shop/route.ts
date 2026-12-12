@@ -84,3 +84,48 @@ export async function PUT(req: NextRequest) {
   }
   return Response.json({ shop: data });
 }
+
+// POST /api/vendor/shop  { name, location? } — self-serve signup: create the
+// signed-in vendor's shop. One shop per account; returns the existing one if
+// it was already created (double submit, retry).
+export async function POST(req: NextRequest) {
+  const authed = await createServerSupabase();
+  const { data: { user } } = await authed.auth.getUser();
+  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
+  const parsed = await safeParseJson<{ name?: string; location?: string }>(req);
+  if (!parsed.ok) return parsed.response;
+  const name = typeof parsed.data.name === "string" ? parsed.data.name.trim() : "";
+  if (!name || name.length > 160) {
+    return Response.json({ error: "Shop name is required (1-160 characters)" }, { status: 400 });
+  }
+  const location =
+    typeof parsed.data.location === "string" ? parsed.data.location.trim().slice(0, 300) || null : null;
+
+  const supabase = getSupabase();
+  const findOwn = () =>
+    supabase.from("shops").select("id, name, location").eq("owner_id", user.id).maybeSingle();
+
+  const { data: existing } = await findOwn();
+  if (existing) return Response.json({ shop: existing });
+
+  const { data: shop, error } = await supabase
+    .from("shops")
+    .insert({ name, location, owner_id: user.id, contact_email: user.email ?? null, status: "active" })
+    .select("id, name, location")
+    .single();
+  if (error) {
+    // 23505: a concurrent request created it first (unique owner_id index).
+    if (error.code === "23505") {
+      const { data: raced } = await findOwn();
+      if (raced) return Response.json({ shop: raced });
+    }
+    console.error("[vendor/shop] POST failed:", error);
+    return Response.json({ error: "Could not create your shop" }, { status: 500 });
+  }
+
+  // Seed default pricing so the shop is usable right away (same as admin create).
+  await supabase.from("pricing").insert({ shop_id: shop.id });
+
+  return Response.json({ shop }, { status: 201 });
+}

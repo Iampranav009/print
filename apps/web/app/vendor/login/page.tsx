@@ -40,12 +40,15 @@ function VendorLoginContent() {
       title="Welcome to your shop."
       subtitle="Printing, made effortless for your shop"
       nextUrl={nextParam}
-      initialMode="signin"
+      initialMode={searchParams?.get("mode") === "signup" ? "signup" : "signin"}
       footerExtra={
         <div className="mt-4 pt-3 border-t border-border/80 flex flex-col items-center gap-2">
           {errorMessage && (
             <p className="text-xs text-destructive mb-1 font-medium">{errorMessage}</p>
           )}
+          <p className="text-xs text-muted-foreground">
+            Own a print shop? Create an account above, no invite needed.
+          </p>
           <p className="text-xs text-muted-foreground">
             Looking for customer printing?{" "}
             <Link
