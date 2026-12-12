@@ -1,6 +1,8 @@
 import { getSupabase } from "@/lib/supabase";
 import {
+  isWebhookTimestampFresh,
   mapRefundStatus,
+  setVendorActive,
   verifyWebhookSignature,
 } from "@/lib/cashfree";
 import { broadcastToKiosk } from "@/lib/kiosk-broadcast";
@@ -57,19 +59,57 @@ export async function POST(req: NextRequest) {
   const eventType = event.type;
 
   if (eventType === "VENDOR_STATUS_UPDATE") {
+    // Only vendor status is replay-sensitive; payment/refund handlers are idempotent, and an age
+    // limit there would drop Cashfree's delayed retries and leave paid jobs undispatched.
+    if (!isWebhookTimestampFresh(timestamp)) {
+      return Response.json({ error: "Stale webhook timestamp" }, { status: 401 });
+    }
     const vendorId = event.data?.merchant_vendor_id;
     const status = event.data?.updated_status;
     if (typeof vendorId === "string" && typeof status === "string") {
-      // Cashfree's own account validation passing is the bank verification.
-      const { error } = await getSupabase()
+      const rawTs = Number(timestamp);
+      const eventMs = rawTs < 1e12 ? rawTs * 1000 : rawTs;
+      const eventIso = new Date(eventMs).toISOString();
+      const supabase = getSupabase();
+
+      const { data: bank } = await supabase
         .from("vendor_bank_details")
-        .update({
-          cashfree_status: status,
-          cashfree_synced_at: new Date().toISOString(),
-          ...(status === "ACTIVE" ? { verified: true } : {}),
-        })
-        .eq("cashfree_vendor_id", vendorId);
-      if (error) return Response.json({ error: "Could not save vendor status" }, { status: 503 });
+        .select("shop_id, cashfree_synced_at")
+        .eq("cashfree_vendor_id", vendorId)
+        .maybeSingle();
+
+      if (bank) {
+        if (bank.cashfree_synced_at && Date.parse(bank.cashfree_synced_at) > eventMs) {
+          return Response.json({ ok: true, ignored: "stale_event" });
+        }
+
+        const { data: shop } = await supabase
+          .from("shops")
+          .select("payouts_on_hold")
+          .eq("id", bank.shop_id)
+          .maybeSingle();
+
+        if (shop?.payouts_on_hold && status === "ACTIVE") {
+          await setVendorActive(vendorId, false).catch(() => {});
+          const { error } = await supabase
+            .from("vendor_bank_details")
+            .update({ cashfree_status: "BLOCKED", cashfree_synced_at: eventIso })
+            .eq("cashfree_vendor_id", vendorId);
+          if (error) return Response.json({ error: "Could not save vendor status" }, { status: 503 });
+          return Response.json({ ok: true, blocked_by_hold: true });
+        }
+
+        // Cashfree's own account validation passing is the bank verification (unless held).
+        const { error } = await supabase
+          .from("vendor_bank_details")
+          .update({
+            cashfree_status: status,
+            cashfree_synced_at: eventIso,
+            ...(status === "ACTIVE" ? { verified: true } : {}),
+          })
+          .eq("cashfree_vendor_id", vendorId);
+        if (error) return Response.json({ error: "Could not save vendor status" }, { status: 503 });
+      }
     }
     return Response.json({ ok: true });
   }

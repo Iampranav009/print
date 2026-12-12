@@ -7,7 +7,7 @@ import { upsertVendor, vendorIdForShop } from "@/lib/cashfree";
  * shop keeps the manual payout path meanwhile.
  */
 export async function syncShopVendor(supabase: SupabaseClient, shopId: string, email: string | null) {
-  const { data: shop } = await supabase.from("shops").select("owner_id").eq("id", shopId).maybeSingle();
+  const { data: shop } = await supabase.from("shops").select("owner_id, payouts_on_hold").eq("id", shopId).maybeSingle();
   const [{ data: bank }, { data: profile }] = await Promise.all([
     supabase
       .from("vendor_bank_details")
@@ -38,16 +38,20 @@ export async function syncShopVendor(supabase: SupabaseClient, shopId: string, e
   }
 
   try {
-    const status = await upsertVendor(shopId, {
-      name: profile.full_name,
-      email: ownerEmail,
-      phone: profile.phone,
-      pan: bank.pan,
-      upiId: bank.upi_id,
-      accountHolder: bank.account_holder_name,
-      accountNumber: bank.account_number,
-      ifsc: bank.ifsc_code,
-    });
+    const status = await upsertVendor(
+      shopId,
+      {
+        name: profile.full_name,
+        email: ownerEmail,
+        phone: profile.phone,
+        pan: bank.pan,
+        upiId: bank.upi_id,
+        accountHolder: bank.account_holder_name,
+        accountNumber: bank.account_number,
+        ifsc: bank.ifsc_code,
+      },
+      shop?.payouts_on_hold ? "BLOCKED" : "ACTIVE"
+    );
     await save(status, null);
     return status;
   } catch (error) {
@@ -61,15 +65,18 @@ export async function syncShopVendor(supabase: SupabaseClient, shopId: string, e
 export async function splitVendorForShop(supabase: SupabaseClient, shopId: string): Promise<string | null> {
   const [{ data: shop }, { data: bank }] = await Promise.all([
     supabase.from("shops").select("payouts_on_hold, virtual_mode").eq("id", shopId).maybeSingle(),
-    supabase.from("vendor_bank_details").select("cashfree_vendor_id, cashfree_status").eq("shop_id", shopId).maybeSingle(),
+    supabase.from("vendor_bank_details").select("cashfree_vendor_id, cashfree_status, verified").eq("shop_id", shopId).maybeSingle(),
   ]);
   return pickSplitVendor(shop, bank);
 }
 
 export function pickSplitVendor(
   shop: { payouts_on_hold?: boolean | null; virtual_mode?: boolean | null } | null,
-  bank: { cashfree_vendor_id?: string | null; cashfree_status?: string | null } | null
+  bank: { cashfree_vendor_id?: string | null; cashfree_status?: string | null; verified?: boolean | null } | null
 ): string | null {
   if (!shop || shop.payouts_on_hold || shop.virtual_mode) return null;
-  return bank?.cashfree_status === "ACTIVE" && bank.cashfree_vendor_id ? bank.cashfree_vendor_id : null;
+  if (!bank || bank.verified !== true || bank.cashfree_status !== "ACTIVE" || !bank.cashfree_vendor_id) {
+    return null;
+  }
+  return bank.cashfree_vendor_id;
 }

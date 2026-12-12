@@ -6,7 +6,11 @@ const { createRefund, fetchRefund, updates } = vi.hoisted(() => ({
   updates: [] as Array<{ table: string; values: Record<string, unknown> }>,
 }));
 
-vi.mock("@/lib/cashfree", () => ({ createRefund, fetchRefund }));
+vi.mock("@/lib/cashfree", () => ({
+  createRefund,
+  fetchRefund,
+  refundIdForOrder: (orderId: string) => `rf_${orderId}`,
+}));
 vi.mock("@/lib/supabase", () => ({
   getSupabase: () => ({
     from: (table: string) => {

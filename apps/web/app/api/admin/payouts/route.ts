@@ -63,15 +63,8 @@ export async function GET(req: NextRequest) {
 interface PatchBody {
   id?: string;
   status?: "approved" | "rejected" | "paid";
-  admin_note?: string;
+  admin_note?: unknown;
 }
-
-const ALLOWED_PAYOUT_TRANSITIONS: Record<string, string[]> = {
-  pending: ["approved", "rejected"],
-  approved: ["paid", "rejected"],
-  paid: [],
-  rejected: [],
-};
 
 export async function PATCH(req: NextRequest) {
   const gate = await requireAdmin();
@@ -89,52 +82,50 @@ export async function PATCH(req: NextRequest) {
   if (!["approved", "rejected", "paid"].includes(body.status)) {
     return Response.json({ error: "invalid status" }, { status: 400 });
   }
+  if (body.admin_note !== undefined && body.admin_note !== null && typeof body.admin_note !== "string") {
+    return Response.json({ error: "admin_note must be a string" }, { status: 400 });
+  }
+
+  const adminNote = typeof body.admin_note === "string" ? body.admin_note.trim().slice(0, 1000) || null : null;
 
   const supabase = getSupabase();
-  const { data: existing, error: fetchErr } = await supabase
-    .from("payout_requests")
-    .select("id, status, shop_id")
-    .eq("id", body.id)
-    .maybeSingle();
-
-  if (fetchErr || !existing) {
-    return Response.json({ error: "Payout request not found" }, { status: 404 });
-  }
-
-  const allowedNext = ALLOWED_PAYOUT_TRANSITIONS[existing.status as string] ?? [];
-  if (!allowedNext.includes(body.status)) {
-    return Response.json(
-      { error: `Invalid payout status transition from ${existing.status} to ${body.status}` },
-      { status: 409 }
-    );
-  }
-
-  if (body.status !== "rejected") {
-    const { data: shop } = await supabase.from("shops").select("payouts_on_hold").eq("id", existing.shop_id).maybeSingle();
-    if (shop?.payouts_on_hold) {
-      return Response.json({ error: "This vendor's payouts are on hold. Resume them first." }, { status: 409 });
-    }
-  }
-
-  const { data, error } = await supabase
-    .from("payout_requests")
-    .update({
-      status: body.status,
-      admin_note: body.admin_note?.trim() || null,
-      processed_by: gate.user!.id,
-      processed_at: new Date().toISOString(),
-    })
-    .eq("id", body.id)
-    .eq("status", existing.status)
-    .select()
-    .maybeSingle();
+  const { data, error } = await supabase.rpc("process_vendor_payout_request", {
+    p_request_id: body.id,
+    p_status: body.status,
+    p_processed_by: gate.user!.id,
+    p_admin_note: adminNote,
+  });
 
   if (error) {
-    console.error("[admin/payouts] PATCH failed", error);
+    const msg = error.message || "";
+    if (msg.includes("PAYOUT_NOT_FOUND")) {
+      return Response.json({ error: "Payout request not found" }, { status: 404 });
+    }
+    if (msg.includes("INVALID_TRANSITION:")) {
+      const current = msg.split("INVALID_TRANSITION:")[1]?.trim() || "current";
+      return Response.json(
+        { error: `Invalid payout status transition from ${current} to ${body.status}` },
+        { status: 409 }
+      );
+    }
+    if (msg.includes("PAYOUTS_ON_HOLD")) {
+      return Response.json({ error: "This vendor's payouts are on hold. Resume them first." }, { status: 409 });
+    }
+    if (msg.includes("VIRTUAL_MODE_BLOCKED")) {
+      return Response.json({ error: "Payouts are disabled while test mode is active" }, { status: 409 });
+    }
+    if (msg.includes("BANK_NOT_VERIFIED")) {
+      return Response.json({ error: "Vendor bank details are not verified" }, { status: 409 });
+    }
+    if (msg.includes("INSUFFICIENT_BALANCE")) {
+      return Response.json({ error: "Available printed balance no longer covers this payout request" }, { status: 409 });
+    }
+    if (msg.includes("INVALID_STATUS")) {
+      return Response.json({ error: "invalid status" }, { status: 400 });
+    }
+    console.error("[admin/payouts] PATCH RPC failed", error.message);
     return Response.json({ error: "Failed to update payout request" }, { status: 500 });
   }
-  if (!data) {
-    return Response.json({ error: "Payout request status changed concurrently" }, { status: 409 });
-  }
+
   return Response.json({ request: data });
 }

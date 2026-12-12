@@ -32,7 +32,7 @@ export async function PUT(req: NextRequest) {
     return Response.json({ error: "No shop assigned to this account" }, { status: 404 });
   }
 
-  // Save; changing details resets verification.
+  // Save; changing details resets verification and clears stale Cashfree status.
   const { data, error } = await supabase
     .from("vendor_bank_details")
     .upsert(
@@ -40,6 +40,8 @@ export async function PUT(req: NextRequest) {
         shop_id: shop.id,
         ...parsed,
         verified: false,
+        cashfree_status: null,
+        cashfree_status_reason: null,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "shop_id" }

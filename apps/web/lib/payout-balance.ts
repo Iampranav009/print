@@ -3,11 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const PAYOUT_PLATFORM_FEE_BPS = 0;
 
 export const PAYOUT_PAID_STATUSES = [
-  "paid",
-  "dispatched",
-  "printing",
-  "awaiting_release",
-  "released",
   "printed",
 ] as const;
 

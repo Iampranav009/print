@@ -25,11 +25,12 @@ describe("Easy Split vendor body", () => {
 });
 
 describe("split vendor choice", () => {
-  const active = { cashfree_vendor_id: "shop_x", cashfree_status: "ACTIVE" };
-  it("splits only to an ACTIVE vendor of a live, not-held shop", () => {
+  const active = { cashfree_vendor_id: "shop_x", cashfree_status: "ACTIVE", verified: true };
+  it("splits only to a verified ACTIVE vendor of a live, not-held shop", () => {
     expect(pickSplitVendor({ payouts_on_hold: false, virtual_mode: false }, active)).toBe("shop_x");
     expect(pickSplitVendor({ payouts_on_hold: true }, active)).toBeNull();
     expect(pickSplitVendor({ virtual_mode: true }, active)).toBeNull();
+    expect(pickSplitVendor({}, { ...active, verified: false })).toBeNull();
     expect(pickSplitVendor({}, { ...active, cashfree_status: "IN_BANK_VALIDATION" })).toBeNull();
     expect(pickSplitVendor({}, null)).toBeNull();
     expect(pickSplitVendor(null, active)).toBeNull();

@@ -76,7 +76,7 @@ export function AdminDashboardShell({ adminEmail }: Props) {
       try {
         const [payoutsRes, banksRes] = await Promise.all([
           fetch("/api/admin/payouts?status=pending"),
-          fetch("/api/admin/vendors/bank"),
+          fetch("/api/admin/vendors/bank?countOnly=1"),
         ]);
         if (!cancelled && payoutsRes.ok) {
           const data = await payoutsRes.json();
@@ -84,7 +84,7 @@ export function AdminDashboardShell({ adminEmail }: Props) {
         }
         if (!cancelled && banksRes.ok) {
           const data = await banksRes.json();
-          setPendingBankVerifications((data.banks ?? []).filter((b: { verified: boolean }) => !b.verified).length);
+          setPendingBankVerifications(typeof data.pending_count === "number" ? data.pending_count : 0);
         }
       } catch {
         // ignore

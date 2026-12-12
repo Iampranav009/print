@@ -58,7 +58,7 @@ export async function GET() {
       ? supabase.from("agents").select("id, shop_id, platform, status, last_heartbeat").in("shop_id", shopIds)
       : Promise.resolve({ data: [] }),
     shopIds.length
-      ? supabase.from("vendor_bank_details").select("shop_id, bank_name, account_holder_name, account_number, ifsc_code, verified").in("shop_id", shopIds)
+      ? supabase.from("vendor_bank_details").select("shop_id, bank_name, account_holder_name, ifsc_code, verified").in("shop_id", shopIds)
       : Promise.resolve({ data: [] }),
     shopIds.length
       ? supabase.from("vendor_invites").select("shop_id, email, token, expires_at, created_at, claimed_at").in("shop_id", shopIds).order("created_at", { ascending: false })
@@ -162,7 +162,7 @@ export async function GET() {
     };
   });
 
-  return Response.json({ shops: enrichedShops });
+  return Response.json({ shops: enrichedShops }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 interface CreateBody {

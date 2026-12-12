@@ -1,5 +1,5 @@
 import { getSupabase } from "@/lib/supabase";
-import { createRefund, fetchRefund, verifyWebhookPaymentAmountAndCurrency } from "@/lib/cashfree";
+import { createRefund, fetchRefund, refundIdForOrder, verifyWebhookPaymentAmountAndCurrency } from "@/lib/cashfree";
 import { refundFailedJob } from "@/lib/refunds";
 import { broadcastToKiosk } from "@/lib/kiosk-broadcast";
 import { advanceVirtualJob, isVirtualShop } from "@/lib/virtual-print";
@@ -46,7 +46,7 @@ export async function refundUnusedOrder(orderId: string, jobId: string, amountPa
     return true;
   } catch (error) {
     try {
-      if (await fetchRefund(orderId, jobId)) return true;
+      if ((await fetchRefund(orderId, refundIdForOrder(orderId))) ?? (await fetchRefund(orderId, jobId))) return true;
     } catch {
       // fall through to the manual-refund alert
     }

@@ -1,7 +1,7 @@
 import { getSupabase } from "@/lib/supabase";
 import { authorizeJobAccess } from "@/lib/jobs";
 import { NextRequest } from "next/server";
-import { fetchRefund } from "@/lib/cashfree";
+import { fetchRefund, refundIdForOrder } from "@/lib/cashfree";
 import { scheduleCleanup } from "@/lib/retention";
 
 export async function GET(
@@ -56,7 +56,7 @@ export async function GET(
     // A refund request may have reached Cashfree even if our response or DB
     // write failed. Our refund_id is the job id, so look it up directly.
     try {
-      const matching = await fetchRefund(orderId, id);
+      const matching = (await fetchRefund(orderId, refundIdForOrder(orderId))) ?? (await fetchRefund(orderId, id));
       if (matching) {
         refundId = matching.id;
         refundStatus = matching.status;

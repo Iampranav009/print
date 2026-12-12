@@ -1,47 +1,82 @@
 // Admin bank verification.
 //
-// GET   /api/admin/vendors/bank                     — list every vendor bank record with review-relevant metadata
-// GET   /api/admin/vendors/bank?shopId=…            — one shop's full bank record (unmasked)
+// GET   /api/admin/vendors/bank                     — list every vendor bank record (masked PII)
+// GET   /api/admin/vendors/bank?countOnly=1         — pending verification count only (no PII)
+// GET   /api/admin/vendors/bank?shopId=…            — one shop's masked bank record
 // PATCH /api/admin/vendors/bank { shop_id, verified }
-//        — flip the verified flag on the shop's bank record
+//        — flip the verified flag on the shop's bank record (revoking also blocks Cashfree split)
 
 import { NextRequest } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
 import { isValidUuid, safeParseJson } from "@/lib/upload-security";
 import { syncShopVendor } from "@/lib/vendor-settlement";
+import { setVendorActive } from "@/lib/cashfree";
+
+const NO_STORE = { "Cache-Control": "private, no-store" } as const;
+
+function maskBankValue(value: string | null | undefined, keep = 4): string | null {
+  if (!value) return null;
+  const s = String(value);
+  if (s.length <= keep) return "•".repeat(s.length);
+  return `${"•".repeat(s.length - keep)}${s.slice(-keep)}`;
+}
+
+const BANK_RESPONSE_COLUMNS =
+  "shop_id, account_holder_name, account_number, ifsc_code, bank_name, branch, upi_id, pan, verified, cashfree_status, cashfree_status_reason, cashfree_synced_at, created_at, updated_at";
+
+function maskBankRow<T extends { account_number?: string | null; pan?: string | null }>(b: T): T {
+  return {
+    ...b,
+    account_number: maskBankValue(b.account_number),
+    pan: maskBankValue(b.pan),
+  };
+}
 
 export async function GET(req: NextRequest) {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
 
   const supabase = getSupabase();
+
+  if (req.nextUrl.searchParams.get("countOnly") === "1") {
+    const { count, error } = await supabase
+      .from("vendor_bank_details")
+      .select("shop_id", { count: "exact", head: true })
+      .eq("verified", false);
+    if (error) {
+      console.error("[admin/vendors/bank] countOnly failed:", error.message);
+      return Response.json({ error: "Failed to count pending bank verifications" }, { status: 500, headers: NO_STORE });
+    }
+    return Response.json({ pending_count: count ?? 0 }, { headers: NO_STORE });
+  }
+
   const shopId = req.nextUrl.searchParams.get("shopId");
 
   if (shopId) {
     if (!isValidUuid(shopId)) {
-      return Response.json({ error: "Invalid shopId" }, { status: 400 });
+      return Response.json({ error: "Invalid shopId" }, { status: 400, headers: NO_STORE });
     }
     const { data, error } = await supabase
       .from("vendor_bank_details")
-      .select("*")
+      .select(BANK_RESPONSE_COLUMNS)
       .eq("shop_id", shopId)
       .maybeSingle();
     if (error) {
-      console.error("[admin/vendors/bank] GET one failed:", error);
-      return Response.json({ error: "Failed to load bank details" }, { status: 500 });
+      console.error("[admin/vendors/bank] GET one failed:", error.message);
+      return Response.json({ error: "Failed to load bank details" }, { status: 500, headers: NO_STORE });
     }
-    if (!data) return Response.json({ error: "Not found" }, { status: 404 });
-    return Response.json({ bank: data });
+    if (!data) return Response.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
+    return Response.json({ bank: maskBankRow(data) }, { headers: NO_STORE });
   }
 
   const { data: banks, error } = await supabase
     .from("vendor_bank_details")
-    .select("shop_id, account_holder_name, account_number, ifsc_code, bank_name, branch, upi_id, pan, verified, cashfree_status, cashfree_status_reason, created_at, updated_at")
+    .select(BANK_RESPONSE_COLUMNS)
     .order("updated_at", { ascending: false });
   if (error) {
-    console.error("[admin/vendors/bank] GET list failed:", error);
-    return Response.json({ error: "Failed to load bank details" }, { status: 500 });
+    console.error("[admin/vendors/bank] GET list failed:", error.message);
+    return Response.json({ error: "Failed to load bank details" }, { status: 500, headers: NO_STORE });
   }
 
   const shopIds = (banks ?? []).map((b) => b.shop_id as string);
@@ -67,12 +102,12 @@ export async function GET(req: NextRequest) {
       vendor_name: profile?.full_name ?? null,
       vendor_phone: profile?.phone ?? null,
       account_holder_name: b.account_holder_name,
-      account_number: b.account_number,
+      account_number: maskBankValue(b.account_number),
       ifsc_code: b.ifsc_code,
       bank_name: b.bank_name,
       branch: b.branch,
       upi_id: b.upi_id,
-      pan: b.pan ? `••••••${String(b.pan).slice(-4)}` : null,
+      pan: maskBankValue(b.pan),
       cashfree_status: b.cashfree_status,
       cashfree_status_reason: b.cashfree_status_reason,
       verified: b.verified,
@@ -81,7 +116,7 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  return Response.json({ banks: rows });
+  return Response.json({ banks: rows }, { headers: NO_STORE });
 }
 
 interface PatchBody {
@@ -99,23 +134,49 @@ export async function PATCH(req: NextRequest) {
   const body = parsed.data;
   if (body.resync === true && isValidUuid(body.shop_id)) {
     const cashfree_status = await syncShopVendor(getSupabase(), body.shop_id, null);
-    return Response.json({ cashfree_status });
+    return Response.json({ cashfree_status }, { headers: NO_STORE });
   }
   if (!isValidUuid(body.shop_id) || typeof body.verified !== "boolean") {
-    return Response.json({ error: "Valid shop_id (UUID) and verified (boolean) are required" }, { status: 400 });
+    return Response.json({ error: "Valid shop_id (UUID) and verified (boolean) are required" }, { status: 400, headers: NO_STORE });
   }
 
   const supabase = getSupabase();
+  const now = new Date().toISOString();
   const { data, error } = await supabase
     .from("vendor_bank_details")
-    .update({ verified: body.verified, updated_at: new Date().toISOString() })
+    .update({ verified: body.verified, updated_at: now })
     .eq("shop_id", body.shop_id)
-    .select()
-    .single();
+    .select(`${BANK_RESPONSE_COLUMNS}, cashfree_vendor_id`)
+    .maybeSingle();
 
   if (error) {
-    console.error("[admin/vendors/bank] PATCH failed:", error);
-    return Response.json({ error: "Failed to update bank verification" }, { status: 500 });
+    console.error("[admin/vendors/bank] PATCH failed:", error.message);
+    return Response.json({ error: "Failed to update bank verification" }, { status: 500, headers: NO_STORE });
   }
-  return Response.json({ bank: data });
+  if (!data) {
+    return Response.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
+  }
+
+  let cashfreeStatus = data.cashfree_status as string | null;
+  if (!body.verified && data.cashfree_vendor_id && data.cashfree_status === "ACTIVE") {
+    try {
+      cashfreeStatus = await setVendorActive(data.cashfree_vendor_id as string, false);
+      await supabase
+        .from("vendor_bank_details")
+        .update({ cashfree_status: cashfreeStatus, cashfree_synced_at: now })
+        .eq("shop_id", body.shop_id);
+    } catch (err) {
+      console.error("[admin/vendors/bank] Cashfree vendor block failed", {
+        shopId: body.shop_id,
+        message: err instanceof Error ? err.message : "unknown",
+      });
+    }
+  }
+
+  const { cashfree_vendor_id: _cfVendorId, ...safeBank } = data as typeof data & { cashfree_vendor_id?: unknown };
+  void _cfVendorId;
+  return Response.json(
+    { bank: maskBankRow({ ...safeBank, cashfree_status: cashfreeStatus }) },
+    { headers: NO_STORE }
+  );
 }

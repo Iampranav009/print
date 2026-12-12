@@ -1,5 +1,5 @@
 import { getSupabase } from "@/lib/supabase";
-import { createRefund, fetchRefund, type RefundStatus } from "@/lib/cashfree";
+import { createRefund, fetchRefund, refundIdForOrder, type RefundStatus } from "@/lib/cashfree";
 
 interface FailedJob {
   id: string;
@@ -27,7 +27,7 @@ async function requestRefund(orderId: string, amountPaise: number, jobId: string
     } catch (error) {
       lastError = error;
       try {
-        const existing = await fetchRefund(orderId, jobId);
+        const existing = (await fetchRefund(orderId, refundIdForOrder(orderId))) ?? (await fetchRefund(orderId, jobId));
         if (existing) return existing;
       } catch {
         // fall through to the retry decision

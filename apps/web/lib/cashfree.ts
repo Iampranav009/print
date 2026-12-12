@@ -122,8 +122,29 @@ export function mapRefundStatus(status: string | undefined): RefundStatus {
   return "pending"; // PENDING, ONHOLD
 }
 
-/** Refunds a paid order. refund_id = jobId, so a retry for the same job is rejected by Cashfree instead of refunding twice. */
+export const WEBHOOK_MAX_AGE_MS = 5 * 60_000;
+export const WEBHOOK_MAX_FUTURE_MS = 60_000;
+
+/**
+ * Validates that a numeric webhook timestamp header is within the replay window.
+ * Supports 13-digit millisecond epochs (Cashfree PG) and 10-digit second epochs.
+ */
+export function isWebhookTimestampFresh(timestamp: string, nowMs = Date.now()): boolean {
+  if (!/^\d+$/.test(timestamp)) return false;
+  const raw = Number(timestamp);
+  if (!Number.isSafeInteger(raw) || raw <= 0) return false;
+  const tsMs = raw < 1e12 ? raw * 1000 : raw;
+  return nowMs - tsMs <= WEBHOOK_MAX_AGE_MS && tsMs - nowMs <= WEBHOOK_MAX_FUTURE_MS;
+}
+
+/** Deterministic Cashfree refund_id per order (<= 40 chars) so duplicate-order refunds never collide with failure refunds. */
+export function refundIdForOrder(orderId: string): string {
+  return `rf_${crypto.createHash("sha256").update(orderId).digest("hex").slice(0, 32)}`;
+}
+
+/** Refunds a paid order. refund_id is derived from orderId, so retries on the same order are idempotent without colliding across orders for the same job. */
 export async function createRefund(orderId: string, amountPaise: number, jobId: string) {
+  void jobId;
   // A split order must take the money back from the vendor's share, not from HIMMER's balance.
   const order = await cashfree<{ order_splits?: { vendor_id?: string }[] | null }>(
     `/orders/${encodeURIComponent(orderId)}`,
@@ -136,7 +157,7 @@ export async function createRefund(orderId: string, amountPaise: number, jobId: 
       method: "POST",
       body: {
         refund_amount: rupees(amountPaise),
-        refund_id: jobId,
+        refund_id: refundIdForOrder(orderId),
         refund_note: "Print failed",
         refund_speed: "STANDARD",
         ...(vendorId ? { refund_splits: [{ vendor_id: vendorId, amount: rupees(amountPaise) }] } : {}),
@@ -181,7 +202,7 @@ export interface VendorDetails {
 }
 
 /** Cashfree takes a bank account OR a UPI VPA, never both: bank when given (no UPI limits), else UPI. */
-export function buildVendorBody(shopId: string, d: VendorDetails) {
+export function buildVendorBody(shopId: string, d: VendorDetails, status: "ACTIVE" | "BLOCKED" = "ACTIVE") {
   const holder = d.accountHolder?.trim() || d.name;
   const target = d.accountNumber && d.ifsc
     ? { bank: { account_number: d.accountNumber, account_holder: holder, ifsc: d.ifsc } }
@@ -189,7 +210,7 @@ export function buildVendorBody(shopId: string, d: VendorDetails) {
   const phone = d.phone.replace(/^\+?91/, "").replace(/\D/g, "");
   return {
     vendor_id: vendorIdForShop(shopId),
-    status: "ACTIVE",
+    status,
     name: d.name,
     email: d.email,
     phone,
@@ -203,8 +224,12 @@ export function buildVendorBody(shopId: string, d: VendorDetails) {
 }
 
 /** Creates the shop's Easy Split vendor, or updates it if it already exists. Returns Cashfree's status. */
-export async function upsertVendor(shopId: string, details: VendorDetails): Promise<VendorStatus> {
-  const body = buildVendorBody(shopId, details);
+export async function upsertVendor(
+  shopId: string,
+  details: VendorDetails,
+  status: "ACTIVE" | "BLOCKED" = "ACTIVE"
+): Promise<VendorStatus> {
+  const body = buildVendorBody(shopId, details, status);
   try {
     const created = await cashfree<{ status?: string }>("/easy-split/vendors", { method: "POST", body });
     return created.status ?? "IN_BANK_VALIDATION";
