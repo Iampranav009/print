@@ -42,12 +42,19 @@ const VALID_SECTIONS: AdminSection[] = [
 export function AdminDashboardShell({ adminEmail }: Props) {
   const [section, setSection] = useState<AdminSection>("overview");
   const hydratedRef = useRef(false);
+  // Read once: React's dev double-run would otherwise see the URL after we reset it to "overview".
+  const initialSectionRef = useRef<string | null | undefined>(undefined);
   const [pendingPayouts, setPendingPayouts] = useState(0);
   const [pendingBankVerifications, setPendingBankVerifications] = useState(0);
 
   useEffect(() => {
     try {
-      const stored = localStorage.getItem(STORAGE_KEY);
+      // A ?section= link wins over the last section remembered in this browser.
+      if (initialSectionRef.current === undefined) {
+        initialSectionRef.current =
+          new URLSearchParams(window.location.search).get("section") ?? localStorage.getItem(STORAGE_KEY);
+      }
+      const stored = initialSectionRef.current;
       if (stored && (VALID_SECTIONS as string[]).includes(stored)) {
         setTimeout(() => setSection(stored as AdminSection), 0);
       }
@@ -62,6 +69,12 @@ export function AdminDashboardShell({ adminEmail }: Props) {
     if (!hydratedRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEY, section);
+      // Keep the address bar in step so reloads and copied links open this section.
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("section") !== section) {
+        url.searchParams.set("section", section);
+        window.history.replaceState(window.history.state, "", url);
+      }
     } catch {
       // ignore
     }
