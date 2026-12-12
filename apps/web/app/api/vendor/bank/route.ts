@@ -50,7 +50,7 @@ export async function PUT(req: NextRequest) {
     .single();
 
   if (error) {
-    console.error("[vendor/bank] PUT failed:", error);
+    console.error("[vendor/bank] PUT failed:", error.message);
     return Response.json({ error: "Failed to save bank details" }, { status: 500 });
   }
   const cashfree_status = await syncShopVendor(supabase, shop.id, user.email ?? null);

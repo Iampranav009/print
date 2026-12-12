@@ -45,6 +45,9 @@ export async function PUT(req: NextRequest) {
   ) {
     return Response.json({ error: "full_name and phone are required" }, { status: 400 });
   }
+  if (body.address !== undefined && body.address !== null && (typeof body.address !== "string" || body.address.length > 500)) {
+    return Response.json({ error: "address must be text (max 500 chars)" }, { status: 400 });
+  }
 
   const supabase = getSupabase();
   const { data, error } = await supabase

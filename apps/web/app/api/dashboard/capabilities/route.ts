@@ -39,8 +39,8 @@ export async function POST(req: NextRequest) {
   const supabase = getSupabase();
 
   if (action === "set_manual") {
-    if (!capabilities) {
-      return Response.json({ error: "capabilities required for set_manual" }, { status: 400 });
+    if (!capabilities || typeof capabilities !== "object" || Array.isArray(capabilities) || JSON.stringify(capabilities).length > 20_000) {
+      return Response.json({ error: "capabilities object required for set_manual" }, { status: 400 });
     }
     const { error } = await supabase
       .from("printers")

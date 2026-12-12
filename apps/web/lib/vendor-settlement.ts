@@ -55,7 +55,7 @@ export async function syncShopVendor(supabase: SupabaseClient, shopId: string, e
     await save(status, null);
     return status;
   } catch (error) {
-    console.error("[vendor-settlement] Cashfree vendor sync failed", { shopId, error });
+    console.error("[vendor-settlement] Cashfree vendor sync failed", { shopId, message: error instanceof Error ? error.message : "unknown" });
     await save("SYNC_FAILED", error instanceof Error ? error.message.slice(0, 300) : "Cashfree error");
     return "SYNC_FAILED";
   }

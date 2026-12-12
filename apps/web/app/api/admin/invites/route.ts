@@ -71,6 +71,13 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+  const loc = body.new_shop?.location;
+  if ((body.new_shop?.name?.length ?? 0) > 160 || (loc !== undefined && loc !== null && (typeof loc !== "string" || loc.length > 300))) {
+    return Response.json({ error: "new_shop name (max 160) and location (max 300) must be text" }, { status: 400 });
+  }
+  if (body.email !== undefined && body.email !== null && (typeof body.email !== "string" || body.email.length > 254)) {
+    return Response.json({ error: "email must be text" }, { status: 400 });
+  }
 
   const supabase = getSupabase();
   let shopId: string;

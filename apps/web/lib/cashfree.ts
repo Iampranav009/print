@@ -35,10 +35,18 @@ async function cashfree<T>(path: string, init: { method: "GET" | "POST" | "PATCH
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const message = (data as { message?: string }).message ?? res.statusText;
+    const message = redactSensitive(String((data as { message?: string }).message ?? res.statusText)).slice(0, 300);
     throw new Error(`Cashfree ${init.method} ${path} failed (${res.status}): ${message}`);
   }
   return data as T;
+}
+
+/** Hides account numbers, PANs, emails and UPI ids that Cashfree may echo back in an error message. */
+export function redactSensitive(text: string): string {
+  return text
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, "[redacted]")
+    .replace(/\b[A-Z]{5}[0-9]{4}[A-Z]\b/gi, "[redacted]")
+    .replace(/\d{6,}/g, "[redacted]");
 }
 
 const rupees = (paise: number) => Number((paise / 100).toFixed(2));
@@ -50,7 +58,12 @@ interface CustomerInfo {
 }
 
 /** Creates a Cashfree order for a print job. Returns our order id + the checkout session id. */
+function assertPaise(amountPaise: number) {
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) throw new Error(`Invalid amount: ${amountPaise} paise`);
+}
+
 export async function createOrder(jobId: string, amountPaise: number, customer?: CustomerInfo, splitVendorId?: string | null) {
+  assertPaise(amountPaise);
   const compactId = jobId.replace(/-/g, "");
   // Suffix keeps order_id unique if a job ever needs a second order (max 50 chars).
   const orderId = `job_${compactId}_${Date.now().toString(36)}`;
@@ -143,14 +156,20 @@ export function refundIdForOrder(orderId: string): string {
 }
 
 /** Refunds a paid order. refund_id is derived from orderId, so retries on the same order are idempotent without colliding across orders for the same job. */
-export async function createRefund(orderId: string, amountPaise: number, jobId: string) {
-  void jobId;
-  // A split order must take the money back from the vendor's share, not from HIMMER's balance.
+/** The Easy Split vendor an order was created with, read back from Cashfree (null = unsplit). */
+export async function splitVendorOfOrder(orderId: string): Promise<string | null> {
   const order = await cashfree<{ order_splits?: { vendor_id?: string }[] | null }>(
     `/orders/${encodeURIComponent(orderId)}`,
     { method: "GET" }
   );
-  const vendorId = order.order_splits?.find((s) => s.vendor_id)?.vendor_id;
+  return order.order_splits?.find((s) => s.vendor_id)?.vendor_id ?? null;
+}
+
+export async function createRefund(orderId: string, amountPaise: number, jobId: string) {
+  void jobId;
+  assertPaise(amountPaise);
+  // A split order must take the money back from the vendor's share, not from HIMMER's balance.
+  const vendorId = await splitVendorOfOrder(orderId);
   const refund = await cashfree<{ refund_id: string; refund_status: string }>(
     `/orders/${encodeURIComponent(orderId)}/refunds`,
     {
@@ -278,7 +297,8 @@ export function verifyWebhookPaymentAmountAndCurrency(
     return { ok: false, reason: `Unexpected currency: ${currency || "missing"}` };
   }
 
-  const rawAmount = Number(payment.payment_amount);
+  const amount = payment.payment_amount;
+  const rawAmount = typeof amount === "number" || (typeof amount === "string" && amount.trim() !== "") ? Number(amount) : NaN;
   if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
     return { ok: false, reason: "Invalid payment amount" };
   }

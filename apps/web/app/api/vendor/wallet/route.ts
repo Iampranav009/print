@@ -36,20 +36,17 @@ export async function GET() {
       .maybeSingle(),
   ]);
 
-  let jobs = jobsInitial.data as Array<{
+  if (jobsInitial.error) {
+    // No fallback without split_vendor_id/is_virtual: that would overstate the balance, so fail closed.
+    console.error("[vendor/wallet] jobs query failed:", jobsInitial.error.message);
+    return Response.json({ error: "Failed to load wallet" }, { status: 500 });
+  }
+  const jobs = jobsInitial.data as Array<{
     price_paise: number;
     payment_method?: string | null;
     is_virtual?: boolean | null;
     split_vendor_id?: string | null;
   }> | null;
-  if (["42703", "PGRST204"].includes(jobsInitial.error?.code ?? "")) {
-    const fallback = await supabase
-      .from("print_jobs")
-      .select("price_paise, payment_method")
-      .eq("shop_id", shop.id)
-      .in("status", [...PAYOUT_PAID_STATUSES]);
-    jobs = fallback.data;
-  }
 
   const summary = calculateVendorPayoutBalance({
     jobs: jobs ?? [],

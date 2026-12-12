@@ -41,7 +41,7 @@ const success = (orderId: string, amount: unknown, currency: unknown = "INR", ta
 function seed(shop: Row = {}, order: Row = {}) {
   h.tables.shops = [{ id: SHOP, plan: "none", plan_period_start: null, plan_period_end: null, ...shop }];
   h.tables.subscription_orders = [
-    { id: "ord-1", shop_id: SHOP, plan: "plus", amount_paise: 29900, period_days: 30, cf_order_id: "sub_x_1", status: "pending", paid_at: null, ...order },
+    { id: "99999999-8888-7777-6666-555555555555", shop_id: SHOP, plan: "plus", amount_paise: 29900, period_days: 30, cf_order_id: "sub_x_1", status: "pending", paid_at: null, ...order },
   ];
 }
 
@@ -123,7 +123,7 @@ describe("webhook sub_ branch: PAYMENT_SUCCESS", () => {
 
   it("finds the order by tag when cf_order_id was never saved", async () => {
     seed({}, { cf_order_id: null });
-    const r = await deliver("PAYMENT_SUCCESS_WEBHOOK", success("sub_x_9", 299, "INR", "ord-1"));
+    const r = await deliver("PAYMENT_SUCCESS_WEBHOOK", success("sub_x_9", 299, "INR", "99999999-8888-7777-6666-555555555555"));
     expect(r.status).toBe(200);
     expect(h.tables.shops[0].plan).toBe("plus");
   });

@@ -17,7 +17,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ shop
 
   const { shopId } = await params;
   if (!isValidUuid(shopId)) return Response.json({ error: "Invalid shop id" }, { status: 400 });
-  const page = Math.max(1, Math.min(10_000, Number.parseInt(req.nextUrl.searchParams.get("page") ?? "1", 10) || 1));
+  const pageRaw = req.nextUrl.searchParams.get("page") ?? "1";
+  if (!/^[1-9]\d{0,3}$/.test(pageRaw)) return Response.json({ error: "Invalid page" }, { status: 400 });
+  const page = Number(pageRaw);
 
   const supabase = getSupabase();
   const { data: shop, error: shopErr } = await supabase

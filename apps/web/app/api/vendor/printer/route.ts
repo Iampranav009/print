@@ -43,6 +43,27 @@ interface PrinterConfigBody {
   online_payments_enabled?: boolean;
 }
 
+const TEXT_LIMITS = {
+  os_printer_name: 255, bw_os_printer_name: 255, color_os_printer_name: 255,
+  host: 255, wifi_ssid: 64, setup_notes: 1000, sound_language: 10,
+} as const;
+
+/** Type and length checks for every field, so a wrong JSON type is a 400, not a 500. */
+function validatePrinterBody(body: Record<string, unknown>): string | null {
+  for (const [key, max] of Object.entries(TEXT_LIMITS)) {
+    const v = body[key];
+    if (v !== undefined && v !== null && (typeof v !== "string" || v.length > max)) return `Invalid ${key}`;
+  }
+  for (const key of ["color_enabled", "duplex_enabled", "sound_enabled", "online_payments_enabled", "cash_payments_enabled"]) {
+    if (body[key] !== undefined && typeof body[key] !== "boolean") return `${key} must be true or false`;
+  }
+  const ct = body.connection_type;
+  if (ct !== undefined && ct !== null && !["wifi", "usb", "network"].includes(ct as string)) return "Invalid connection_type";
+  const vol = body.sound_volume;
+  if (vol !== undefined && (typeof vol !== "number" || !Number.isFinite(vol))) return "Invalid sound_volume";
+  return null;
+}
+
 export async function GET() {
   const { user, shopId } = await requireVendorShop();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -71,6 +92,9 @@ export async function PUT(req: NextRequest) {
   if (!body || typeof body !== "object") {
     return Response.json({ error: "Invalid request body" }, { status: 400 });
   }
+
+  const fieldError = validatePrinterBody(body as unknown as Record<string, unknown>);
+  if (fieldError) return Response.json({ error: fieldError }, { status: 400 });
 
   const adminUser = isAdmin(user);
   if (body.mode !== undefined || body.virtual_mode !== undefined) {
@@ -160,8 +184,15 @@ export async function PUT(req: NextRequest) {
     if (!['online', 'cash'].includes(body.default_payment_method)) {
       return Response.json({ error: "Invalid default payment method" }, { status: 400 });
     }
-    if (body.default_payment_method === "cash" && body.cash_payments_enabled === false) {
-      return Response.json({ error: "Enable cash payments before making cash the default." }, { status: 400 });
+    if (body.default_payment_method === "cash") {
+      let cashOn = body.cash_payments_enabled;
+      if (cashOn === undefined) {
+        const { data: cur } = await supabase.from("shops").select("cash_payments_enabled").eq("id", shopId).maybeSingle();
+        cashOn = !!cur?.cash_payments_enabled;
+      }
+      if (!cashOn) {
+        return Response.json({ error: "Enable cash payments before making cash the default." }, { status: 400 });
+      }
     }
     shopPatch.default_payment_method = body.default_payment_method;
   }

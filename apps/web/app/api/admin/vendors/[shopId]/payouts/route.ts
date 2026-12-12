@@ -52,7 +52,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sh
       await supabase.from("vendor_bank_details").update({ cashfree_status: status, cashfree_synced_at: new Date().toISOString() }).eq("shop_id", shopId);
       cashfree = { status, error: null };
     } catch (err) {
-      console.error("[admin/vendors/payouts] Cashfree vendor update failed", { shopId, err });
+      console.error("[admin/vendors/payouts] Cashfree vendor update failed", { shopId, message: err instanceof Error ? err.message : "unknown" });
       cashfree = {
         status: bank.cashfree_status,
         error: hold

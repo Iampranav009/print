@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({ tables: { print_jobs: [] as Row[], payments: [] as Row[] } as Record<string, Row[]> }));
-const { createRefund, fetchRefund, refundFailedJob, broadcastToKiosk } = vi.hoisted(() => ({
+const { createRefund, fetchRefund, refundFailedJob, broadcastToKiosk, splitVendorOfOrder } = vi.hoisted(() => ({
+  splitVendorOfOrder: vi.fn(async (): Promise<string | null> => null),
   createRefund: vi.fn(),
   fetchRefund: vi.fn(),
   refundFailedJob: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock("@/lib/supabase", () => ({
 }));
 vi.mock("@/lib/cashfree", async () => {
   const actual = await vi.importActual<typeof import("@/lib/cashfree")>("@/lib/cashfree");
-  return { ...actual, createRefund, fetchRefund };
+  return { ...actual, createRefund, fetchRefund, splitVendorOfOrder };
 });
 vi.mock("@/lib/refunds", () => ({ refundFailedJob }));
 vi.mock("@/lib/kiosk-broadcast", () => ({ broadcastToKiosk }));
@@ -107,6 +108,24 @@ describe("handlePaymentSuccess", () => {
     seed("awaiting_payment", ORDER_B);
     await handlePaymentSuccess(success(ORDER_A, 12.5, false));
     expect(job().status).toBe("dispatched");
+  });
+
+  it("M1: without order tags, reads the split vendor back from Cashfree, and retries (503) if it cannot", async () => {
+    seed("awaiting_payment", ORDER_B);
+    splitVendorOfOrder.mockResolvedValueOnce("shop_abc");
+    await handlePaymentSuccess(success(ORDER_A, 12.5, false));
+    expect(job()).toMatchObject({ status: "dispatched", split_vendor_id: "shop_abc" });
+
+    seed("awaiting_payment", ORDER_B);
+    splitVendorOfOrder.mockRejectedValueOnce(new Error("Cashfree down"));
+    const res = await handlePaymentSuccess(success(ORDER_A, 12.5, false));
+    expect(res.status).toBe(503);
+    expect(job().status).toBe("awaiting_payment");
+  });
+
+  it("L2: ignores a job_id tag that disagrees with the job id embedded in the order id", () => {
+    expect(jobIdFromOrder(ORDER_A, "00000000-0000-0000-0000-000000000000")).toBeNull();
+    expect(jobIdFromOrder(ORDER_A, JOB)).toBe(JOB);
   });
 
   it("V-03: refunds a second payment when another order already paid the job", async () => {

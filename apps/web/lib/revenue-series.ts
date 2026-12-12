@@ -60,7 +60,9 @@ export function parseRange(
   if (!["day", "week", "month"].includes(granularity)) return "granularity must be day, week or month";
   const to = toRaw ?? indiaDay(now);
   const from = fromRaw ?? addDays(to, -29);
-  if (!DATE_RE.test(from) || !DATE_RE.test(to) || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) {
+  // Round-trip rejects calendar rollover such as 2026-02-31 (which Date.parse turns into March 3).
+  const realDay = (d: string) => !Number.isNaN(Date.parse(d)) && new Date(Date.parse(d)).toISOString().slice(0, 10) === d;
+  if (!DATE_RE.test(from) || !DATE_RE.test(to) || !realDay(from) || !realDay(to)) {
     return "from and to must be YYYY-MM-DD";
   }
   const days = (Date.parse(to) - Date.parse(from)) / DAY_MS;

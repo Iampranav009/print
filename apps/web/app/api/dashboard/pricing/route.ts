@@ -52,8 +52,15 @@ export async function POST(req: NextRequest) {
     min_charge_paise,
   };
 
-  if (media_type_surcharges && typeof media_type_surcharges === "object") {
-    update.media_type_surcharges = media_type_surcharges;
+  if (media_type_surcharges !== undefined && media_type_surcharges !== null) {
+    const entries = typeof media_type_surcharges === "object" && !Array.isArray(media_type_surcharges)
+      ? Object.entries(media_type_surcharges as Record<string, unknown>)
+      : null;
+    if (!entries || entries.length > 20 || !entries.every(([k, v]) =>
+      k.length <= 40 && typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100_000)) {
+      return Response.json({ error: "media_type_surcharges must map media names to non-negative numbers" }, { status: 400 });
+    }
+    update.media_type_surcharges = Object.fromEntries(entries);
   }
 
   const { error } = await supabase

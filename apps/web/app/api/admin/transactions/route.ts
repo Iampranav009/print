@@ -34,7 +34,9 @@ export async function GET(req: NextRequest) {
   const status = params.get("status");
   const method = params.get("method");
   const settlement = params.get("settlement");
-  const page = Math.max(1, Math.min(10_000, Number.parseInt(params.get("page") ?? "1", 10) || 1));
+  const pageRaw = params.get("page") ?? "1";
+  if (!/^[1-9]\d{0,3}$/.test(pageRaw)) return Response.json({ error: "Invalid page" }, { status: 400 });
+  const page = Number(pageRaw);
   if (shopId && !isValidUuid(shopId)) return Response.json({ error: "Invalid shopId" }, { status: 400 });
   if (status && !STATUSES.includes(status)) return Response.json({ error: "Invalid status" }, { status: 400 });
   if (method && !METHODS.includes(method)) return Response.json({ error: "Invalid method" }, { status: 400 });

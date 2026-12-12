@@ -1,5 +1,5 @@
 import { getSupabase } from "@/lib/supabase";
-import { createRefund, fetchRefund, refundIdForOrder, verifyWebhookPaymentAmountAndCurrency } from "@/lib/cashfree";
+import { createRefund, fetchRefund, refundIdForOrder, splitVendorOfOrder, verifyWebhookPaymentAmountAndCurrency } from "@/lib/cashfree";
 import { refundFailedJob } from "@/lib/refunds";
 import { broadcastToKiosk } from "@/lib/kiosk-broadcast";
 import { advanceVirtualJob, isVirtualShop } from "@/lib/virtual-print";
@@ -27,11 +27,20 @@ const fail = (status: number, error: string): PaymentSuccessResult => ({ status,
 
 /** Job id for an order: trusted signed webhook tag first, then the id embedded in `job_<32 hex>_<ts>`. */
 export function jobIdFromOrder(orderId: string, tagJobId?: string | null): string | null {
-  if (tagJobId && isValidUuid(tagJobId)) return tagJobId;
   const m = /^job_([0-9a-f]{32})_/.exec(orderId);
-  if (!m) return null;
-  const h = m[1];
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  const h = m?.[1];
+  const embedded = h ? `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}` : null;
+  if (tagJobId && isValidUuid(tagJobId)) {
+    // Our order ids embed the job id: a tag pointing at a different job is not trusted.
+    return embedded && embedded !== tagJobId.toLowerCase() ? null : tagJobId;
+  }
+  return embedded;
+}
+
+/** The order's split vendor: from the signed webhook tags, or read back from Cashfree when tags are missing. */
+async function splitVendorForPaidOrder(orderId: string, tags: { split_vendor_id?: string } | null | undefined) {
+  if (tags) return typeof tags.split_vendor_id === "string" && tags.split_vendor_id.trim() ? tags.split_vendor_id.trim() : null;
+  return splitVendorOfOrder(orderId);
 }
 
 /**
@@ -102,6 +111,14 @@ export async function handlePaymentSuccess(event: PaymentSuccessEvent): Promise<
     return refunded ? ok({ refunded: true }) : fail(503, "Refund pending; will retry");
   }
 
+  let splitVendorId: string | null;
+  try {
+    splitVendorId = await splitVendorForPaidOrder(orderId, event.order?.order_tags);
+  } catch {
+    // Without knowing the split we could pay the vendor twice (split + manual); let Cashfree retry.
+    return fail(503, "Could not read order split; will retry");
+  }
+
   // Dispatch first (this is the idempotent guard), adopting this order if it superseded the stored one.
   const { data: dispatched, error: dispatchError } = await supabase
     .from("print_jobs")
@@ -109,7 +126,7 @@ export async function handlePaymentSuccess(event: PaymentSuccessEvent): Promise<
       status: "dispatched",
       razorpay_order_id: orderId,
       // From the signed webhook's order tags: this order's money settles to the vendor via Cashfree.
-      split_vendor_id: event.order?.order_tags?.split_vendor_id ?? null,
+      split_vendor_id: splitVendorId,
       updated_at: new Date().toISOString(),
     })
     .eq("id", job.id)

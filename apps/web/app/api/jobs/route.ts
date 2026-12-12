@@ -127,6 +127,17 @@ export async function POST(req: NextRequest) {
   }
 
   const options = normalizeOptions(rawOptions);
+  if (options.orientation !== undefined && !["portrait", "landscape"].includes(options.orientation as string)) {
+    return Response.json({ error: "Invalid orientation" }, { status: 400 });
+  }
+  if (options.duplex_edge !== undefined && !["long", "short"].includes(options.duplex_edge as string)) {
+    return Response.json({ error: "Invalid duplex_edge" }, { status: 400 });
+  }
+  if (options.finishings !== undefined &&
+      (!Array.isArray(options.finishings) || options.finishings.length > 10 ||
+       !options.finishings.every((f) => typeof f === "string" && f.length <= 40))) {
+    return Response.json({ error: "Invalid finishings" }, { status: 400 });
+  }
 
   const userId = user.id;
   const rawName = body.displayName ?? user.user_metadata?.full_name ?? user.user_metadata?.name;

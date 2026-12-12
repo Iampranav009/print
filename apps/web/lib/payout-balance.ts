@@ -126,24 +126,15 @@ export async function getVendorPayoutBalance(
       .maybeSingle(),
   ]);
 
-  let jobs = jobsInitial.data as Array<{
+  // No fallback without split_vendor_id/is_virtual: that would overstate the balance, so fail closed.
+  const jobs = jobsInitial.data as Array<{
     price_paise: number;
     payment_method?: string | null;
     is_virtual?: boolean | null;
     split_vendor_id?: string | null;
     created_at?: string | null;
   }> | null;
-  let jobsErr = jobsInitial.error;
-
-  if (["42703", "PGRST204"].includes(jobsErr?.code ?? "")) {
-    const fallback = await supabase
-      .from("print_jobs")
-      .select("price_paise, status, payment_method")
-      .eq("shop_id", shopId)
-      .in("status", [...PAYOUT_PAID_STATUSES]);
-    jobs = fallback.data;
-    jobsErr = fallback.error;
-  }
+  const jobsErr = jobsInitial.error;
 
   if (shopErr || jobsErr || reqErr || bankErr) {
     throw new Error("Failed to compute vendor payout balance");

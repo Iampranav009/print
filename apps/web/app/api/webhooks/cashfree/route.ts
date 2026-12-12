@@ -119,9 +119,13 @@ export async function POST(req: NextRequest) {
     if (refund?.refund_id) {
       const refundStatus = mapRefundStatus(refund.refund_status);
       const supabase = getSupabase();
+      // A late or replayed event never moves a refund backwards (processed stays processed, pending never overwrites failed).
       const { data: payment } = await supabase.from("payments")
         .update({ refund_status: refundStatus })
         .eq("refund_id", refund.refund_id)
+        .or(refundStatus === "pending"
+          ? "refund_status.is.null,refund_status.eq.pending"
+          : "refund_status.is.null,refund_status.neq.processed")
         .select("print_job_id")
         .maybeSingle();
       if (payment && refundStatus === "processed") {
@@ -163,27 +167,24 @@ export async function POST(req: NextRequest) {
     if (orderId) {
       const supabase = getSupabase();
 
-      const { data: job } = await supabase
-        .from("print_jobs")
-        .select("id, shop_id")
-        .eq("razorpay_order_id", orderId)
-        .single();
-
       await supabase
         .from("payments")
         .update({ status: "failed" })
         .eq("razorpay_order_id", orderId)
         .eq("status", "pending");
 
-      await supabase
+      const { data: job } = await supabase
         .from("print_jobs")
         .update({
           status: "payment_failed",
           updated_at: new Date().toISOString(),
         })
         .eq("razorpay_order_id", orderId)
-        .in("status", ["priced", "awaiting_payment"]);
+        .in("status", ["priced", "awaiting_payment"])
+        .select("id, shop_id")
+        .maybeSingle();
 
+      // Only tell the kiosk when this event actually failed the job (not a replay or a stale order).
       if (job) {
         await broadcastToKiosk(job.shop_id, {
           type: "payment:failed",

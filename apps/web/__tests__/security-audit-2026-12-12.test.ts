@@ -115,6 +115,7 @@ vi.mock("@/lib/kiosk-broadcast", () => ({ broadcastToKiosk: vi.fn() }));
 vi.mock("@/lib/payment-success", () => ({ handlePaymentSuccess: vi.fn(async () => ({ status: 200, body: { ok: true } })) }));
 
 const SECRET = "audit_test_cashfree_secret";
+const JOB_ID_FOR_LIMITS = "66666666-6666-6666-6666-666666666666";
 const SHOP_ID = "11111111-1111-1111-1111-111111111111";
 const PAYOUT_ID = "22222222-2222-2222-2222-222222222222";
 const OWNER_ID = "33333333-3333-3333-3333-333333333333";
@@ -498,5 +499,17 @@ describe("2026-12-12 security audit fixes", () => {
     const revealed = await revealRes.json();
     expect(revealed.bank.account_number).toBe("91987654321099");
     expect(revealed.bank.pan).toBe("••••••234F");
+  });
+
+  it("M5/L3/L4: redacts sensitive data, rejects bad paise, rejects impossible dates", async () => {
+    const { redactSensitive, createOrder, verifyWebhookPaymentAmountAndCurrency } = await import("@/lib/cashfree");
+    const out = redactSensitive("bad account 91987654321099 pan ABCDE1234F vpa shop@upi mail a.b@x.com");
+    expect(out).not.toMatch(/91987654321099|ABCDE1234F|shop@upi|a\.b@x\.com/);
+    await expect(createOrder(JOB_ID_FOR_LIMITS, 12.5)).rejects.toThrow("Invalid amount");
+    await expect(createOrder(JOB_ID_FOR_LIMITS, 0)).rejects.toThrow("Invalid amount");
+    expect(verifyWebhookPaymentAmountAndCurrency({ payment_amount: true, payment_currency: "INR" }, 100).ok).toBe(false);
+    const { parseRange } = await import("@/lib/revenue-series");
+    expect(parseRange("2026-02-31", "2026-03-05", "day")).toBe("from and to must be YYYY-MM-DD");
+    expect(typeof parseRange("2026-02-28", "2026-03-05", "day")).toBe("object");
   });
 });

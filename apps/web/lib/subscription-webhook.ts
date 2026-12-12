@@ -2,6 +2,7 @@
 // Print-job orders never reach this file and sub_ orders never reach the print-job code.
 
 import { getSupabase } from "@/lib/supabase";
+import { isValidUuid } from "@/lib/upload-security";
 import { verifyWebhookPaymentAmountAndCurrency } from "@/lib/cashfree";
 import { isPlanId } from "@/lib/plans";
 import { DAY_MS } from "@/lib/subscription";
@@ -40,7 +41,7 @@ async function findOrder(data: SubscriptionWebhookData): Promise<OrderRow | null
   }
   // Fallback when we crashed before saving cf_order_id: the order carries our row id as a tag.
   const tag = data.order?.order_tags?.subscription_order_id;
-  if (tag) {
+  if (typeof tag === "string" && isValidUuid(tag)) {
     const { data: byTag } = await supabase.from("subscription_orders").select(cols).eq("id", tag).maybeSingle();
     if (byTag) return byTag as OrderRow;
   }

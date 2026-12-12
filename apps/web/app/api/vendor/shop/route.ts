@@ -75,7 +75,7 @@ export async function PUT(req: NextRequest) {
     .from("shops")
     .update(patch)
     .eq("id", shop.id)
-    .select()
+    .select("id, name, location")
     .single();
 
   if (error) {

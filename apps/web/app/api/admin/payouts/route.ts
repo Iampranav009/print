@@ -27,7 +27,10 @@ export async function GET(req: NextRequest) {
     )
     .order("created_at", { ascending: false });
 
-  if (statusFilter && ["pending", "approved", "rejected", "paid"].includes(statusFilter)) {
+  if (statusFilter && !["pending", "approved", "rejected", "paid"].includes(statusFilter)) {
+    return Response.json({ error: "Invalid status" }, { status: 400 });
+  }
+  if (statusFilter) {
     query = query.eq("status", statusFilter);
   }
 

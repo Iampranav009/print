@@ -181,6 +181,12 @@ export async function POST(req: NextRequest) {
   if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 160) {
     return Response.json({ error: "name is required (1-160 chars)" }, { status: 400 });
   }
+  if (body.location !== undefined && body.location !== null && (typeof body.location !== "string" || body.location.length > 300)) {
+    return Response.json({ error: "location must be text (max 300 chars)" }, { status: 400 });
+  }
+  if (body.virtual_mode !== undefined && typeof body.virtual_mode !== "boolean") {
+    return Response.json({ error: "virtual_mode must be true or false" }, { status: 400 });
+  }
 
   const supabase = getSupabase();
 
