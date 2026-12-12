@@ -236,7 +236,7 @@ function ShopsSection() {
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {!shop.is_claimed && (
                                 <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700">
-                                  Unclaimed
+                                  No owner
                                 </span>
                               )}
                               {shop.owner_name && (
@@ -260,7 +260,7 @@ function ShopsSection() {
                           </div>
                         ) : (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">
-                            Unclaimed
+                            No owner
                           </span>
                         )}
                       </td>

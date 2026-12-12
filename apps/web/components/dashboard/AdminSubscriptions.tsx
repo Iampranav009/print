@@ -385,7 +385,7 @@ export function AdminSubscriptions() {
         </div>
       ) : rows.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 p-12 text-center text-sm text-zinc-500">
-          {filter === "all" ? "No vendors have claimed a shop yet." : "No vendors in this group."}
+          {filter === "all" ? "No vendors have set up a shop yet." : "No vendors in this group."}
         </div>
       ) : (
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 overflow-x-auto">

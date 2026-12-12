@@ -67,7 +67,7 @@ export function AdminVendors() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h2 className="text-lg font-semibold text-zinc-900">Vendors</h2>
-          <p className="text-sm text-zinc-500 mt-1">Every vendor who has claimed a shop.</p>
+          <p className="text-sm text-zinc-500 mt-1">Every vendor with a shop.</p>
         </div>
         <div className="relative">
           <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -91,7 +91,7 @@ export function AdminVendors() {
             <User className="w-5 h-5 text-zinc-400" />
           </div>
           <p className="text-sm text-zinc-500">
-            {q ? "No vendors match this search." : "No vendors have claimed a shop yet."}
+            {q ? "No vendors match this search." : "No vendors have set up a shop yet."}
           </p>
         </div>
       ) : (

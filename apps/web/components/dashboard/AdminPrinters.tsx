@@ -255,7 +255,7 @@ export function AdminPrinters() {
                             <div className="min-w-0">
                               <p className="font-medium text-zinc-900 truncate">{p.name}</p>
                               <p className="text-[10px] text-zinc-400">
-                                {p.claimed ? "Claimed" : "Unclaimed"}
+                                {p.claimed ? "Has owner" : "No owner"}
                                 {p.virtual_mode && " · Virtual"}
                               </p>
                             </div>

@@ -204,12 +204,12 @@ export function ShopDetailsModal({ open, onClose, shop }: ShopDetailsModalProps)
             {isClaimed ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Claimed
+                Has owner
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
                 <XCircle className="w-3.5 h-3.5" />
-                Unclaimed
+                No owner
               </span>
             )}
           </div>
@@ -232,7 +232,7 @@ export function ShopDetailsModal({ open, onClose, shop }: ShopDetailsModalProps)
             {isClaimed ? (
               <span className="text-xs text-emerald-600 font-medium">Vendor onboarded</span>
             ) : (
-              <span className="text-xs text-amber-600 font-medium">Awaiting vendor claim</span>
+              <span className="text-xs text-amber-600 font-medium">No vendor account</span>
             )}
           </div>
 
