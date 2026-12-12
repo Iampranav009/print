@@ -9,6 +9,7 @@ import { NextRequest } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
 import { isValidUuid, safeParseJson } from "@/lib/upload-security";
+import { syncShopVendor } from "@/lib/vendor-settlement";
 
 export async function GET(req: NextRequest) {
   const gate = await requireAdmin();
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
 
   const { data: banks, error } = await supabase
     .from("vendor_bank_details")
-    .select("shop_id, account_holder_name, account_number, ifsc_code, bank_name, branch, upi_id, verified, created_at, updated_at")
+    .select("shop_id, account_holder_name, account_number, ifsc_code, bank_name, branch, upi_id, pan, verified, cashfree_status, cashfree_status_reason, created_at, updated_at")
     .order("updated_at", { ascending: false });
   if (error) {
     console.error("[admin/vendors/bank] GET list failed:", error);
@@ -71,6 +72,9 @@ export async function GET(req: NextRequest) {
       bank_name: b.bank_name,
       branch: b.branch,
       upi_id: b.upi_id,
+      pan: b.pan ? `••••••${String(b.pan).slice(-4)}` : null,
+      cashfree_status: b.cashfree_status,
+      cashfree_status_reason: b.cashfree_status_reason,
       verified: b.verified,
       created_at: b.created_at,
       updated_at: b.updated_at,
@@ -83,6 +87,7 @@ export async function GET(req: NextRequest) {
 interface PatchBody {
   shop_id?: string;
   verified?: boolean;
+  resync?: boolean;
 }
 
 export async function PATCH(req: NextRequest) {
@@ -92,6 +97,10 @@ export async function PATCH(req: NextRequest) {
   const parsed = await safeParseJson<PatchBody>(req);
   if (!parsed.ok) return parsed.response;
   const body = parsed.data;
+  if (body.resync === true && isValidUuid(body.shop_id)) {
+    const cashfree_status = await syncShopVendor(getSupabase(), body.shop_id, null);
+    return Response.json({ cashfree_status });
+  }
   if (!isValidUuid(body.shop_id) || typeof body.verified !== "boolean") {
     return Response.json({ error: "Valid shop_id (UUID) and verified (boolean) are required" }, { status: 400 });
   }

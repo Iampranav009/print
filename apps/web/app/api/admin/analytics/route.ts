@@ -1,13 +1,13 @@
 // GET /api/admin/analytics — platform-wide numbers across every shop.
 //
-// Returns totals for prints (color / B&W), gross revenue collected, the 2%
-// Cashfree platform share, net owed to vendors, and a per-shop breakdown so
-// the admin can spot outliers.
+// Returns totals for prints (color / B&W), gross revenue collected, the platform
+// share from each shop's commission_rate (0 today), net owed to vendors, and a
+// per-shop breakdown so the admin can spot outliers.
 
 import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
 
-const PLATFORM_FEE_BPS = 200; // 2%
+import { normalizeCommissionRate } from "@/lib/payout-balance";
 
 const PAID_STATUSES = [
   "paid",
@@ -25,7 +25,7 @@ export async function GET() {
   const supabase = getSupabase();
 
   const [{ data: shops }, { data: jobs }, { data: payouts }] = await Promise.all([
-    supabase.from("shops").select("id, name, location, status, created_at"),
+    supabase.from("shops").select("id, name, location, status, created_at, commission_rate"),
     supabase
       .from("print_jobs")
       .select("shop_id, price_paise, pages, copies, color, status, created_at")
@@ -97,13 +97,13 @@ export async function GET() {
     perShop.set(shopId, bucket);
   }
 
-  summary.platform_fee_paise = Math.floor((summary.gross_revenue_paise * PLATFORM_FEE_BPS) / 10_000);
-  summary.net_vendor_earnings_paise = summary.gross_revenue_paise - summary.platform_fee_paise;
-
   for (const bucket of perShop.values()) {
-    bucket.platform_fee_paise = Math.floor((bucket.revenue_paise * PLATFORM_FEE_BPS) / 10_000);
+    const rate = normalizeCommissionRate(shopMap.get(bucket.shop_id)?.commission_rate as number | null);
+    bucket.platform_fee_paise = Math.floor(bucket.revenue_paise * rate);
     bucket.net_earnings_paise = bucket.revenue_paise - bucket.platform_fee_paise;
+    summary.platform_fee_paise += bucket.platform_fee_paise;
   }
+  summary.net_vendor_earnings_paise = summary.gross_revenue_paise - summary.platform_fee_paise;
 
   for (const p of payouts ?? []) {
     if (p.status === "pending" || p.status === "approved") {
@@ -116,7 +116,9 @@ export async function GET() {
   const byShop = Array.from(perShop.values()).sort((a, b) => b.revenue_paise - a.revenue_paise);
 
   return Response.json({
-    platform_fee_bps: PLATFORM_FEE_BPS,
+    platform_fee_bps: summary.gross_revenue_paise
+      ? Math.round((summary.platform_fee_paise / summary.gross_revenue_paise) * 10_000)
+      : 0,
     summary,
     by_shop: byShop,
   });

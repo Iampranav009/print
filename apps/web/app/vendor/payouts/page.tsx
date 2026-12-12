@@ -23,6 +23,9 @@ interface PayoutData {
   platform_fee_bps: number;
   gross_revenue_paise: number;
   online_collection_paise: number;
+  auto_settled_paise?: number;
+  payouts_on_hold?: boolean;
+  held_since?: string | null;
   cash_collection_paise: number;
   lifetime_available_paise: number;
   already_requested_paise: number;
@@ -177,7 +180,11 @@ export default function VendorPayoutsPage() {
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 p-5">
           <p className="text-sm font-medium text-zinc-500">Online collection</p>
           <p className="mt-1 text-2xl font-bold text-zinc-900 tabular-nums">{formatPaise(data?.online_collection_paise ?? 0)}</p>
-          <p className="mt-1 text-xs text-zinc-400">Eligible for bank payout</p>
+          <p className="mt-1 text-xs text-zinc-400">
+            {data?.auto_settled_paise
+              ? `${formatPaise(data.auto_settled_paise)} settled to your account automatically by Cashfree`
+              : "Eligible for bank payout"}
+          </p>
         </div>
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 p-5">
           <p className="text-sm font-medium text-zinc-500">Cash collection</p>
@@ -201,6 +208,44 @@ export default function VendorPayoutsPage() {
           </p>
         </div>
       </div>
+
+      {data?.payouts_on_hold && (
+        <div className="bg-red-50 rounded-2xl border border-red-200 p-4 flex items-center gap-2 text-sm text-red-800" role="status">
+          <ShieldAlert className="w-4 h-4 shrink-0" />
+          <span className="font-medium">Payouts paused by HIMMER. Contact support to resume them.</span>
+        </div>
+      )}
+
+      {data && !data.payouts_on_hold && data.available_paise > 0 && (
+        <div className="bg-amber-50 rounded-2xl border border-amber-200 p-4 flex flex-wrap items-center gap-3" role="status">
+          <Wallet className="w-5 h-5 text-amber-700 shrink-0" />
+          <div className="flex-1 min-w-[220px]">
+            <p className="text-sm font-semibold text-zinc-900">
+              {formatPaise(data.available_paise)} is waiting for you with HIMMER
+              {data.held_since && ` since ${new Date(data.held_since).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`}
+            </p>
+            <p className="text-xs text-zinc-600 mt-0.5">
+              Online orders taken before your payout details were verified are not sent automatically. Withdraw them with a payout request.
+            </p>
+          </div>
+          {data.bank_verified ? (
+            <button
+              type="button"
+              onClick={() => {
+                setAmount((data.available_paise / 100).toFixed(2));
+                document.getElementById("amount")?.focus();
+              }}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold"
+            >
+              Withdraw all
+            </button>
+          ) : (
+            <Link href="/vendor/bank" className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">
+              {data.has_bank ? "Check payout details" : "Add payout details"}
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* Bank verification gate */}
       {data && (

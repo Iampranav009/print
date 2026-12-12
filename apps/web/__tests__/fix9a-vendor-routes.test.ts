@@ -118,11 +118,15 @@ describe("V-11: /api/vendor/analytics excludes test-mode jobs in real mode", () 
 
 describe("V-13: UPI-only payout details clear stored bank columns", () => {
   it("clear_bank nulls every bank column", () => {
-    expect(validatePayoutDetails({ upi_id: "shop@upi", clear_bank: true })).toEqual({
-      upi_id: "shop@upi", account_holder_name: null, account_number: null, ifsc_code: null, bank_name: null, branch: null,
+    expect(validatePayoutDetails({ upi_id: "shop@upi", pan: "ABCDE1234F", clear_bank: true })).toEqual({
+      upi_id: "shop@upi", pan: "ABCDE1234F", account_holder_name: null, account_number: null, ifsc_code: null, bank_name: null, branch: null,
     });
   });
   it("omitting bank fields still preserves them", () => {
-    expect(validatePayoutDetails({ upi_id: "shop@upi" })).toEqual({ upi_id: "shop@upi" });
+    expect(validatePayoutDetails({ upi_id: "shop@upi", pan: "abcde1234f" })).toEqual({ upi_id: "shop@upi", pan: "ABCDE1234F" });
+  });
+  it("PAN is required and must be well-formed", () => {
+    expect(typeof validatePayoutDetails({ upi_id: "shop@upi" })).toBe("string");
+    expect(typeof validatePayoutDetails({ upi_id: "shop@upi", pan: "ABCD1234F" })).toBe("string");
   });
 });

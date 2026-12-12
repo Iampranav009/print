@@ -44,7 +44,7 @@ interface AdminSidebarProps {
 const NAV_ITEMS: { id: AdminSection; label: string; icon: React.ElementType }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "analytics", label: "Platform analytics", icon: BarChart3 },
-  { id: "payouts", label: "Payout requests", icon: Wallet },
+  { id: "payouts", label: "Payouts", icon: Wallet },
   { id: "bankVerifications", label: "Bank verifications", icon: ShieldCheck },
   { id: "vendors", label: "Vendors", icon: Users },
   { id: "subscriptions", label: "Subscriptions", icon: CreditCard },

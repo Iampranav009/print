@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { AdminSidebar, type AdminSection } from "./AdminSidebar";
 import { AdminSections } from "./AdminSections";
 import { AdminAnalytics } from "./AdminAnalytics";
-import { AdminPayouts } from "./AdminPayouts";
+import { AdminPayoutsHub } from "./AdminPayoutsHub";
 import { AdminVendors } from "./AdminVendors";
 import { AdminSubscriptions } from "./AdminSubscriptions";
 import { AdminPrinters } from "./AdminPrinters";
@@ -20,7 +20,7 @@ const STORAGE_KEY = "printbuddy_admin_section";
 const SECTION_TITLES: Record<AdminSection, string> = {
   overview: "Overview",
   analytics: "Platform analytics",
-  payouts: "Payout requests",
+  payouts: "Payouts",
   bankVerifications: "Bank verifications",
   vendors: "Vendors",
   subscriptions: "Subscriptions",
@@ -120,7 +120,7 @@ export function AdminDashboardShell({ adminEmail }: Props) {
           <div className="max-w-7xl mx-auto">
             {section === "overview" && <DashboardClient />}
             {section === "analytics" && <AdminAnalytics />}
-            {section === "payouts" && <AdminPayouts onCountChange={setPendingPayouts} />}
+            {section === "payouts" && <AdminPayoutsHub onCountChange={setPendingPayouts} />}
             {section === "bankVerifications" && (
               <AdminBankVerifications onCountChange={setPendingBankVerifications} />
             )}

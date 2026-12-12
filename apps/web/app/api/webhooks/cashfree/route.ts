@@ -43,7 +43,9 @@ export async function POST(req: NextRequest) {
         payment_currency?: unknown;
         payment_message?: string;
       };
-      order?: { order_id?: string; order_tags?: { job_id?: string } | null };
+      order?: { order_id?: string; order_tags?: { job_id?: string; split_vendor_id?: string } | null };
+      merchant_vendor_id?: string;
+      updated_status?: string;
       error_details?: { error_description?: string };
     };
   };
@@ -53,6 +55,24 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "Invalid JSON payload" }, { status: 400 });
   }
   const eventType = event.type;
+
+  if (eventType === "VENDOR_STATUS_UPDATE") {
+    const vendorId = event.data?.merchant_vendor_id;
+    const status = event.data?.updated_status;
+    if (typeof vendorId === "string" && typeof status === "string") {
+      // Cashfree's own account validation passing is the bank verification.
+      const { error } = await getSupabase()
+        .from("vendor_bank_details")
+        .update({
+          cashfree_status: status,
+          cashfree_synced_at: new Date().toISOString(),
+          ...(status === "ACTIVE" ? { verified: true } : {}),
+        })
+        .eq("cashfree_vendor_id", vendorId);
+      if (error) return Response.json({ error: "Could not save vendor status" }, { status: 503 });
+    }
+    return Response.json({ ok: true });
+  }
 
   if (eventType === "REFUND_STATUS_WEBHOOK") {
     const refund = event.data?.refund;

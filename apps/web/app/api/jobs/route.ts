@@ -2,6 +2,7 @@ import { getSupabase } from "@/lib/supabase";
 import { printerProblem, PRINTER_OFFLINE_MESSAGE } from "@/lib/printer-online";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { createOrder, isCashfreeProduction } from "@/lib/cashfree";
+import { splitVendorForShop } from "@/lib/vendor-settlement";
 import { computePrice, MAX_TOTAL_PAGES } from "@/lib/pricing";
 import { DEFAULT_CAPABILITIES, type PrintOptions, type Pricing, type PrinterCapabilities } from "@printbuddy/shared";
 import { convertImageToPdf, preparePrintPdf } from "@/lib/print-layout";
@@ -391,7 +392,7 @@ export async function POST(req: NextRequest) {
           : typeof user?.user_metadata?.name === "string"
             ? user.user_metadata.name
             : undefined,
-      });
+      }, await splitVendorForShop(supabase, shopId));
 
       const [{ error: jobOrderUpdateErr }, { error: paymentUpsertErr }] = await Promise.all([
         supabase

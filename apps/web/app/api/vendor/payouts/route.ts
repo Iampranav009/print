@@ -88,6 +88,9 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "Could not verify payout balance" }, { status: 500 });
   }
 
+  if (balance.payouts_on_hold) {
+    return Response.json({ error: "Payouts are paused by HIMMER. Contact support." }, { status: 403 });
+  }
   if (!balance.has_bank) {
     return Response.json(
       { error: "Add payout details before requesting a payout" },
@@ -129,6 +132,12 @@ export async function POST(req: NextRequest) {
       return Response.json(
         { error: "Add payout details before requesting a payout" },
         { status: 400 }
+      );
+    }
+    if (msg.includes("PAYOUTS_ON_HOLD")) {
+      return Response.json(
+        { error: "Payouts are paused by HIMMER. Contact support." },
+        { status: 403 }
       );
     }
     if (msg.includes("VIRTUAL_MODE_BLOCKED")) {

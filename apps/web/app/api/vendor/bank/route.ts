@@ -8,6 +8,7 @@ import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { getSupabase } from "@/lib/supabase";
 
 import { validatePayoutDetails } from "@/lib/payout-details";
+import { syncShopVendor } from "@/lib/vendor-settlement";
 
 export async function PUT(req: NextRequest) {
   const authed = await createServerSupabase();
@@ -50,5 +51,6 @@ export async function PUT(req: NextRequest) {
     console.error("[vendor/bank] PUT failed:", error);
     return Response.json({ error: "Failed to save bank details" }, { status: 500 });
   }
-  return Response.json({ bank: data });
+  const cashfree_status = await syncShopVendor(supabase, shop.id, user.email ?? null);
+  return Response.json({ bank: { ...data, cashfree_status } });
 }

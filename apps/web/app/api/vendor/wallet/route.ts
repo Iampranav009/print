@@ -14,7 +14,7 @@ export async function GET() {
   const supabase = getSupabase();
   const { data: shop } = await supabase
     .from("shops")
-    .select("id, virtual_mode, commission_rate")
+    .select("id, virtual_mode, commission_rate, payouts_on_hold")
     .eq("owner_id", user.id)
     .maybeSingle();
   if (!shop) return Response.json({ error: "No shop assigned" }, { status: 404 });
@@ -22,7 +22,7 @@ export async function GET() {
   const [jobsInitial, { data: requests }, { data: bank }] = await Promise.all([
     supabase
       .from("print_jobs")
-      .select("price_paise, payment_method, is_virtual")
+      .select("price_paise, payment_method, is_virtual, split_vendor_id")
       .eq("shop_id", shop.id)
       .in("status", [...PAYOUT_PAID_STATUSES]),
     supabase
@@ -40,6 +40,7 @@ export async function GET() {
     price_paise: number;
     payment_method?: string | null;
     is_virtual?: boolean | null;
+    split_vendor_id?: string | null;
   }> | null;
   if (["42703", "PGRST204"].includes(jobsInitial.error?.code ?? "")) {
     const fallback = await supabase
@@ -57,6 +58,7 @@ export async function GET() {
     bankVerified: !!bank?.verified,
     virtualMode: !!shop.virtual_mode,
     commissionRate: (shop as { commission_rate?: number | null }).commission_rate ?? 0,
+    onHold: !!(shop as { payouts_on_hold?: boolean | null }).payouts_on_hold,
   });
 
   return Response.json({
@@ -66,6 +68,8 @@ export async function GET() {
     lifetime_earned_paise: summary.lifetime_available_paise,
     withheld_paise: summary.already_requested_paise,
     can_withdraw: !shop.virtual_mode && !!bank?.verified && summary.available_paise > 0,
+    payouts_on_hold: summary.payouts_on_hold,
+    auto_settled_paise: summary.auto_settled_paise,
     bank_verified: !!bank?.verified,
     virtual_mode: !!shop.virtual_mode,
     online_collection_paise: summary.online_collection_paise,

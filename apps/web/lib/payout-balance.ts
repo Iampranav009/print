@@ -12,12 +12,13 @@ export const PAYOUT_PAID_STATUSES = [
 ] as const;
 
 export interface VendorPayoutBalanceInput {
-  jobs: Array<{ price_paise: number; payment_method?: string | null; is_virtual?: boolean | null }>;
+  jobs: Array<{ price_paise: number; payment_method?: string | null; is_virtual?: boolean | null; split_vendor_id?: string | null; created_at?: string | null }>;
   requests: Array<{ status: string; amount_paise?: number | null; net_payout_paise?: number | null }>;
   hasBank: boolean;
   bankVerified: boolean;
   virtualMode?: boolean;
   commissionRate?: number | null;
+  onHold?: boolean;
 }
 
 export function normalizeCommissionRate(commissionRate?: number | null): number {
@@ -33,6 +34,7 @@ export function calculateVendorPayoutBalance({
   bankVerified,
   virtualMode = false,
   commissionRate = 0,
+  onHold = false,
 }: VendorPayoutBalanceInput) {
   const rate = normalizeCommissionRate(commissionRate);
   const platform_fee_bps = Math.round(rate * 10_000);
@@ -40,6 +42,10 @@ export function calculateVendorPayoutBalance({
   const realJobs = virtualMode ? [] : jobs.filter((j) => !j.is_virtual);
   const online_collection_paise = realJobs
     .filter((j) => j.payment_method !== "cash")
+    .reduce((sum, j) => sum + Number(j.price_paise || 0), 0);
+  // Split orders are settled to the vendor by Cashfree, so they never enter manual payouts.
+  const auto_settled_paise = realJobs
+    .filter((j) => j.payment_method !== "cash" && j.split_vendor_id)
     .reduce((sum, j) => sum + Number(j.price_paise || 0), 0);
   const cash_collection_paise = realJobs
     .filter((j) => j.payment_method === "cash")
@@ -49,28 +55,47 @@ export function calculateVendorPayoutBalance({
   // Gross accounting: fee is deducted once at payout request time, so
   // lifetime_available equals gross online collection and already_requested
   // sums gross amount_paise across active/settled requests.
-  const lifetime_available_paise = virtualMode ? 0 : online_collection_paise;
+  const lifetime_available_paise = virtualMode ? 0 : online_collection_paise - auto_settled_paise;
 
   const already_requested_paise = requests
     .filter((r) => ["pending", "approved", "paid"].includes(r.status))
     .reduce((sum, r) => sum + Number(r.amount_paise ?? r.net_payout_paise ?? 0), 0);
 
-  const available_paise = virtualMode
+  const available_paise = virtualMode || onHold
     ? 0
     : Math.max(0, lifetime_available_paise - already_requested_paise);
+
+  // Oldest order whose money is still with HIMMER: requests pay the oldest held orders first.
+  let held_since: string | null = null;
+  if (available_paise > 0) {
+    let covered = already_requested_paise;
+    const held = realJobs
+      .filter((j) => j.payment_method !== "cash" && !j.split_vendor_id && j.created_at)
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    for (const j of held) {
+      covered -= Number(j.price_paise || 0);
+      if (covered < 0) {
+        held_since = j.created_at ?? null;
+        break;
+      }
+    }
+  }
 
   return {
     platform_fee_bps,
     commission_rate: rate,
     gross_revenue_paise,
     online_collection_paise,
+    auto_settled_paise,
     cash_collection_paise,
     lifetime_available_paise,
     already_requested_paise,
     available_paise,
+    held_since,
     has_bank: hasBank,
     bank_verified: bankVerified,
     virtual_mode: virtualMode,
+    payouts_on_hold: onHold,
   };
 }
 
@@ -86,12 +111,12 @@ export async function getVendorPayoutBalance(
   ] = await Promise.all([
     supabase
       .from("shops")
-      .select("virtual_mode, commission_rate")
+      .select("virtual_mode, commission_rate, payouts_on_hold")
       .eq("id", shopId)
       .maybeSingle(),
     supabase
       .from("print_jobs")
-      .select("price_paise, status, payment_method, is_virtual")
+      .select("price_paise, status, payment_method, is_virtual, split_vendor_id, created_at")
       .eq("shop_id", shopId)
       .in("status", [...PAYOUT_PAID_STATUSES]),
     supabase
@@ -110,6 +135,8 @@ export async function getVendorPayoutBalance(
     price_paise: number;
     payment_method?: string | null;
     is_virtual?: boolean | null;
+    split_vendor_id?: string | null;
+    created_at?: string | null;
   }> | null;
   let jobsErr = jobsInitial.error;
 
@@ -134,6 +161,7 @@ export async function getVendorPayoutBalance(
     bankVerified: bank?.verified ?? false,
     virtualMode: !!shop?.virtual_mode,
     commissionRate: (shop as { commission_rate?: number | null } | null)?.commission_rate ?? 0,
+    onHold: !!(shop as { payouts_on_hold?: boolean | null } | null)?.payouts_on_hold,
   });
 
   return {

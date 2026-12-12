@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { Loader2, User, Store, Mail, Phone, CheckCircle2, XCircle, Search } from "lucide-react";
+import { Loader2, User, Store, Mail, Phone, CheckCircle2, XCircle, Search, PauseCircle } from "lucide-react";
+import { AdminVendorDetail } from "./AdminVendorDetail";
 
 interface VendorRow {
   shop_id: string;
@@ -19,6 +20,8 @@ interface VendorRow {
   has_bank: boolean;
   lifetime_revenue_paise: number;
   lifetime_prints: number;
+  cashfree_status: string | null;
+  payouts_on_hold: boolean;
 }
 
 function formatPaise(p: number): string {
@@ -29,6 +32,7 @@ export function AdminVendors() {
   const [rows, setRows] = useState<VendorRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
+  const [openShopId, setOpenShopId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -93,7 +97,13 @@ export function AdminVendors() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filtered.map((v) => (
-            <div key={v.shop_id} className="bg-white rounded-2xl shadow-sm border border-zinc-100 p-5 space-y-3">
+            <button
+              type="button"
+              key={v.shop_id}
+              onClick={() => setOpenShopId(v.shop_id)}
+              aria-label={`Open details for ${v.shop_name}`}
+              className="text-left bg-white rounded-2xl shadow-sm border border-zinc-100 p-5 space-y-3 hover:border-indigo-200 hover:shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+            >
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center shrink-0">
                   <span className="text-sm font-semibold text-indigo-700">
@@ -109,6 +119,11 @@ export function AdminVendors() {
                     <span className="truncate">{v.shop_name}</span>
                   </p>
                 </div>
+                {v.payouts_on_hold && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-700 shrink-0">
+                    <PauseCircle className="w-3 h-3" /> On hold
+                  </span>
+                )}
                 {v.virtual_mode && (
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-100 text-indigo-700 shrink-0">
                     Virtual
@@ -153,6 +168,7 @@ export function AdminVendors() {
                   <span className="inline-flex items-center gap-1 text-emerald-700">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Bank {v.bank_verified ? "verified" : "unverified"}
+                    {v.cashfree_status === "ACTIVE" && " · auto-settle"}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-amber-600">
@@ -173,9 +189,12 @@ export function AdminVendors() {
                   {v.status}
                 </span>
               </div>
-            </div>
+            </button>
           ))}
         </div>
+      )}
+      {openShopId && (
+        <AdminVendorDetail shopId={openShopId} onClose={() => setOpenShopId(null)} onChanged={load} />
       )}
     </div>
   );

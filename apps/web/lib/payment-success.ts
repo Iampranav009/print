@@ -13,7 +13,7 @@ export interface PaymentSuccessEvent {
     payment_amount?: unknown;
     payment_currency?: unknown;
   };
-  order?: { order_id?: string; order_tags?: { job_id?: string } | null };
+  order?: { order_id?: string; order_tags?: { job_id?: string; split_vendor_id?: string } | null };
 }
 
 export type PaymentSuccessResult = { status: number; body: Record<string, unknown> };
@@ -105,7 +105,13 @@ export async function handlePaymentSuccess(event: PaymentSuccessEvent): Promise<
   // Dispatch first (this is the idempotent guard), adopting this order if it superseded the stored one.
   const { data: dispatched, error: dispatchError } = await supabase
     .from("print_jobs")
-    .update({ status: "dispatched", razorpay_order_id: orderId, updated_at: new Date().toISOString() })
+    .update({
+      status: "dispatched",
+      razorpay_order_id: orderId,
+      // From the signed webhook's order tags: this order's money settles to the vendor via Cashfree.
+      split_vendor_id: event.order?.order_tags?.split_vendor_id ?? null,
+      updated_at: new Date().toISOString(),
+    })
     .eq("id", job.id)
     .in("status", PAYABLE)
     .select("id")

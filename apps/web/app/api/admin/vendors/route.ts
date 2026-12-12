@@ -22,7 +22,7 @@ export async function GET() {
 
   const { data: shops, error: shopsErr } = await supabase
     .from("shops")
-    .select("id, name, location, status, virtual_mode, owner_id, contact_email, contact_phone, created_at")
+    .select("id, name, location, status, virtual_mode, owner_id, contact_email, contact_phone, created_at, payouts_on_hold")
     .not("owner_id", "is", null)
     .order("created_at", { ascending: false });
   if (shopsErr) {
@@ -38,8 +38,8 @@ export async function GET() {
       ? supabase.from("vendor_profiles").select("user_id, full_name, phone, address").in("user_id", ownerIds)
       : Promise.resolve({ data: [] as { user_id: string }[] }),
     shopIds.length
-      ? supabase.from("vendor_bank_details").select("shop_id, verified, bank_name").in("shop_id", shopIds)
-      : Promise.resolve({ data: [] as { shop_id: string; verified: boolean; bank_name: string | null }[] }),
+      ? supabase.from("vendor_bank_details").select("shop_id, verified, bank_name, cashfree_status").in("shop_id", shopIds)
+      : Promise.resolve({ data: [] as { shop_id: string; verified: boolean; bank_name: string | null; cashfree_status: string | null }[] }),
     shopIds.length
       ? supabase
           .from("print_jobs")
@@ -78,6 +78,8 @@ export async function GET() {
       bank_verified: bank?.verified ?? false,
       bank_name: bank?.bank_name ?? null,
       has_bank: !!bank,
+      cashfree_status: bank?.cashfree_status ?? null,
+      payouts_on_hold: !!s.payouts_on_hold,
       lifetime_revenue_paise: stats.revenue_paise,
       lifetime_prints: stats.prints,
     };

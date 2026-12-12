@@ -12,6 +12,8 @@ type BankData = {
   bank_name: string | null;
   branch: string | null;
   upi_id: string | null;
+  pan: string | null;
+  cashfree_status: string | null;
   verified: boolean;
   created_at: string;
   updated_at: string;
@@ -56,9 +58,11 @@ export default function BankPage() {
   const [bankName, setBankName] = useState("");
   const [branch, setBranch] = useState("");
   const [upiId, setUpiId] = useState("");
+  const [pan, setPan] = useState("");
 
   const ifscValid = IFSC_REGEX.test(ifsc);
   const upiValid = UPI_REGEX.test(upiId.trim());
+  const panValid = /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan.trim());
 
   useEffect(() => {
     const load = async () => {
@@ -75,6 +79,7 @@ export default function BankPage() {
             setBankName(data.bank.bank_name ?? "");
             setBranch(data.bank.branch ?? "");
             setUpiId(data.bank.upi_id ?? "");
+            setPan(data.bank.pan ?? "");
           }
         }
       } finally {
@@ -99,6 +104,7 @@ export default function BankPage() {
           bank_name: bankName.trim() || null,
           branch: branch.trim() || null } : { clear_bank: true }),
           upi_id: upiId.trim(),
+          pan: pan.trim(),
         }),
       });
       if (!res.ok) {
@@ -119,7 +125,7 @@ export default function BankPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!upiValid || (addBank && (!holderName.trim() || !/^\d{6,20}$/.test(accountNumber.replace(/\s+/g, "")) || !ifscValid))) return;
+    if (!upiValid || !panValid || (addBank && (!holderName.trim() || !/^\d{6,20}$/.test(accountNumber.replace(/\s+/g, "")) || !ifscValid))) return;
     if (bank?.verified) setConfirmOpen(true);
     else void doSave();
   };
@@ -169,7 +175,7 @@ export default function BankPage() {
             {bank.verified ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-700 text-sm font-semibold">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
-                Verified
+                {bank.cashfree_status === "ACTIVE" ? "Verified · Auto-settlement active" : "Verified"}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-100 text-amber-700 text-sm font-semibold">
@@ -179,7 +185,9 @@ export default function BankPage() {
             )}
             {!bank.verified && (
               <p className="text-xs text-amber-700">
-                Our team will verify your details within 24 hours before enabling payouts.
+                {bank.cashfree_status === "BANK_VALIDATION_FAILED"
+                  ? "Your bank/UPI could not be verified. Check that the account holder name matches your PAN and save again."
+                  : "Our team will verify your details within 24 hours before enabling payouts."}
               </p>
             )}
           </div>
@@ -368,10 +376,35 @@ export default function BankPage() {
               )}
             </div>
 
+            {/* PAN */}
+            <div>
+              <label htmlFor="pan" className="block text-sm font-medium text-zinc-700 mb-1.5">
+                PAN <span className="text-red-500" aria-hidden="true">*</span>
+              </label>
+              <input
+                id="pan"
+                type="text"
+                required
+                value={pan}
+                onChange={(e) => setPan(e.target.value.toUpperCase())}
+                placeholder="ABCDE1234F"
+                maxLength={10}
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm uppercase tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 ${
+                  pan.length > 0 ? (panValid ? "border-emerald-300 bg-emerald-50" : "border-red-300 bg-red-50") : "border-zinc-200"
+                }`}
+                aria-required="true"
+                aria-invalid={pan.length > 0 && !panValid}
+                aria-describedby="pan-hint"
+              />
+              <p id="pan-hint" className={`mt-1 text-xs ${pan.length > 0 && !panValid ? "text-red-600" : "text-zinc-400"}`}>
+                {pan.length > 0 && !panValid ? "Format: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F)" : "Required — Cashfree needs it to settle your earnings."}
+              </p>
+            </div>
+
             <div className="pt-2">
               <button
                 type="submit"
-                disabled={saving || !upiValid || (addBank && (!holderName.trim() || !/^\d{6,20}$/.test(accountNumber.replace(/\s+/g, "")) || !ifscValid))}
+                disabled={saving || !upiValid || !panValid || (addBank && (!holderName.trim() || !/^\d{6,20}$/.test(accountNumber.replace(/\s+/g, "")) || !ifscValid))}
                 className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                 aria-label="Save payout details"
               >

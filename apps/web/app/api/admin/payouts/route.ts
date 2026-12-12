@@ -93,7 +93,7 @@ export async function PATCH(req: NextRequest) {
   const supabase = getSupabase();
   const { data: existing, error: fetchErr } = await supabase
     .from("payout_requests")
-    .select("id, status")
+    .select("id, status, shop_id")
     .eq("id", body.id)
     .maybeSingle();
 
@@ -107,6 +107,13 @@ export async function PATCH(req: NextRequest) {
       { error: `Invalid payout status transition from ${existing.status} to ${body.status}` },
       { status: 409 }
     );
+  }
+
+  if (body.status !== "rejected") {
+    const { data: shop } = await supabase.from("shops").select("payouts_on_hold").eq("id", existing.shop_id).maybeSingle();
+    if (shop?.payouts_on_hold) {
+      return Response.json({ error: "This vendor's payouts are on hold. Resume them first." }, { status: 409 });
+    }
   }
 
   const { data, error } = await supabase

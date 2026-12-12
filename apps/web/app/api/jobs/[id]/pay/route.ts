@@ -2,6 +2,7 @@ import { getSupabase } from "@/lib/supabase";
 import { authorizeJobAccess } from "@/lib/jobs";
 import { createOrder, isCashfreeProduction } from "@/lib/cashfree";
 import { NextRequest } from "next/server";
+import { splitVendorForShop } from "@/lib/vendor-settlement";
 import { primaryPrinters, printerProblem, PRINTER_OFFLINE_MESSAGE } from "@/lib/printer-online";
 
 const PAYABLE_STATUSES = ["priced", "awaiting_payment", "payment_failed"];
@@ -40,6 +41,7 @@ export async function POST(
     return Response.json({ error: PRINTER_OFFLINE_MESSAGE, code: "PRINTER_OFFLINE" }, { status: 503 });
   }
 
+  const splitVendorId = await splitVendorForShop(supabase, job.shop_id);
   const order = await createOrder(id, job.price_paise, {
     phone: user.phone ?? (user.user_metadata?.contact_phone as string | undefined),
     email: user.email,
@@ -48,7 +50,7 @@ export async function POST(
       : typeof user.user_metadata?.name === "string"
         ? user.user_metadata.name
         : undefined,
-  });
+  }, splitVendorId);
 
   const { data: updatedJob, error: jobUpdateErr } = await supabase
     .from("print_jobs")

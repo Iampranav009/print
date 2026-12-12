@@ -369,6 +369,7 @@ function StepBank({ onFinish }: { onFinish: () => void }) {
   const [ifsc, setIfsc] = useState("");
   const [bankName, setBankName] = useState("");
   const [upiId, setUpiId] = useState("");
+  const [pan, setPan] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -378,6 +379,10 @@ function StepBank({ onFinish }: { onFinish: () => void }) {
     e.preventDefault();
     if (!/^[a-zA-Z0-9.\-_]{2,}@[a-zA-Z][a-zA-Z0-9]{1,}$/.test(upiId.trim())) {
       setError("Enter a valid UPI ID, such as name@upi.");
+      return;
+    }
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan.trim())) {
+      setError("Enter a valid PAN, such as ABCDE1234F.");
       return;
     }
     if (addBank && !ifscValid) {
@@ -396,6 +401,7 @@ function StepBank({ onFinish }: { onFinish: () => void }) {
           ifsc_code: ifsc.trim(),
           bank_name: bankName.trim() || null } : {}),
           upi_id: upiId.trim() || null,
+          pan: pan.trim(),
         }),
       });
       if (!res.ok) {
@@ -519,13 +525,29 @@ function StepBank({ onFinish }: { onFinish: () => void }) {
             className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
           />
         </div>
+        <div>
+          <label htmlFor="ob-pan" className="block text-sm font-medium text-zinc-700 mb-1">
+            PAN <span className="text-red-500">*</span>
+          </label>
+          <input
+            id="ob-pan"
+            required
+            type="text"
+            maxLength={10}
+            value={pan}
+            onChange={(e) => setPan(e.target.value.toUpperCase())}
+            placeholder="ABCDE1234F"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm uppercase tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+          />
+          <p className="mt-1 text-xs text-zinc-400">Needed so your earnings settle straight to your account.</p>
+        </div>
 
       {error && <InlineError message={error} />}
 
       <div className="pt-2 space-y-3">
         <button
           type="submit"
-          disabled={loading || !/^[a-zA-Z0-9.\-_]{2,}@[a-zA-Z][a-zA-Z0-9]{1,}$/.test(upiId.trim()) || (addBank && (!holderName.trim() || !/^\d{6,20}$/.test(accountNumber.replace(/\s+/g, "")) || !ifscValid))}
+          disabled={loading || !/^[a-zA-Z0-9.\-_]{2,}@[a-zA-Z][a-zA-Z0-9]{1,}$/.test(upiId.trim()) || !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan.trim()) || (addBank && (!holderName.trim() || !/^\d{6,20}$/.test(accountNumber.replace(/\s+/g, "")) || !ifscValid))}
           className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
         >
           {loading ? "Saving…" : "Save & Finish"}

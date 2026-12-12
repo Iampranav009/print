@@ -15,6 +15,9 @@ interface BankRow {
   bank_name: string | null;
   branch: string | null;
   upi_id: string | null;
+  pan: string | null;
+  cashfree_status: string | null;
+  cashfree_status_reason: string | null;
   verified: boolean;
   created_at: string;
   updated_at: string;
@@ -214,6 +217,13 @@ export function AdminBankVerifications({ onCountChange }: Props) {
                       <span className="font-mono text-zinc-900 select-all">{r.upi_id}</span>
                     </>
                   )}
+                  <span className="text-zinc-500 text-xs">PAN</span>
+                  <span className="font-mono text-zinc-900">{r.pan ?? "Missing"}</span>
+                  <span className="text-zinc-500 text-xs">Cashfree</span>
+                  <span className="text-zinc-900">
+                    {r.cashfree_status ?? "Not synced"}
+                    {r.cashfree_status_reason && <span className="block text-[11px] text-red-600">{r.cashfree_status_reason}</span>}
+                  </span>
                 </div>
               </div>
 
