@@ -4,7 +4,7 @@ import { getSupabase } from "@/lib/supabase";
 import {
   SHOP_SUBSCRIPTION_COLUMNS,
   buildSummary,
-  countUsage,
+  countUsageMany,
   getEntitlement,
   type ShopSubscriptionFields,
 } from "@/lib/subscription";
@@ -72,13 +72,15 @@ export async function buildAdminRows(
     ownerIds.length
       ? supabase.from("vendor_profiles").select("user_id, full_name, phone").in("user_id", ownerIds)
       : Promise.resolve({ data: [] as { user_id: string; full_name: string; phone: string }[] }),
-    Promise.all(shops.map((s) => countUsage(supabase, s.id, getEntitlement(s, now).usageSince).catch(() => 0))),
+    countUsageMany(supabase, shops.map((s) => ({ id: s.id, since: getEntitlement(s, now).usageSince }))).catch(
+      () => new Map<string, number>()
+    ),
   ]);
   const byOwner = new Map((profiles ?? []).map((p) => [p.user_id, p]));
-  return shops.map((s, i) => {
+  return shops.map((s) => {
     const profile = byOwner.get(s.owner_id);
     return {
-      ...buildSummary(s.id, s, usage[i], now),
+      ...buildSummary(s.id, s, usage.get(s.id) ?? 0, now),
       shop_name: s.name,
       owner_name: profile?.full_name ?? null,
       phone: s.contact_phone || profile?.phone || null,

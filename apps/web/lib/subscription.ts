@@ -119,6 +119,26 @@ export async function countUsage(supabase: SupabaseClient, shopId: string, since
   return count ?? 0;
 }
 
+/** countUsage for many shops in one query (count_paid_usage RPC). Map of shop id -> count; shops with no period count 0. */
+export async function countUsageMany(
+  supabase: SupabaseClient,
+  shops: { id: string; since: string | null }[]
+): Promise<Map<string, number>> {
+  const counted = shops.filter((s) => s.since);
+  const result = new Map(shops.map((s) => [s.id, 0]));
+  if (!counted.length) return result;
+  const { data, error } = await supabase.rpc("count_paid_usage", {
+    p_shop_ids: counted.map((s) => s.id),
+    p_since: counted.map((s) => s.since),
+    p_statuses: PAID_JOB_STATUSES,
+  });
+  if (error) throw new Error("Could not count print usage");
+  for (const row of (data ?? []) as { shop_id: string; used: number | string }[]) {
+    result.set(row.shop_id, Number(row.used));
+  }
+  return result;
+}
+
 export async function getShopSubscription(
   supabase: SupabaseClient,
   shopId: string,
