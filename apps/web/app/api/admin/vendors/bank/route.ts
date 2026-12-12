@@ -3,6 +3,7 @@
 // GET   /api/admin/vendors/bank                     — list every vendor bank record (masked PII)
 // GET   /api/admin/vendors/bank?countOnly=1         — pending verification count only (no PII)
 // GET   /api/admin/vendors/bank?shopId=…            — one shop's masked bank record
+// GET   /api/admin/vendors/bank?shopId=…&reveal=1   — same, with the full account number (logged)
 // PATCH /api/admin/vendors/bank { shop_id, verified }
 //        — flip the verified flag on the shop's bank record (revoking also blocks Cashfree split)
 
@@ -67,6 +68,14 @@ export async function GET(req: NextRequest) {
       return Response.json({ error: "Failed to load bank details" }, { status: 500, headers: NO_STORE });
     }
     if (!data) return Response.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
+    if (req.nextUrl.searchParams.get("reveal") === "1") {
+      // Admin needs the full account number to verify it and to send a manual payout. PAN stays masked.
+      console.info("[admin/vendors/bank] account number revealed", { shopId, adminId: gate.user?.id });
+      return Response.json(
+        { bank: { ...data, pan: maskBankValue(data.pan) } },
+        { headers: NO_STORE }
+      );
+    }
     return Response.json({ bank: maskBankRow(data) }, { headers: NO_STORE });
   }
 

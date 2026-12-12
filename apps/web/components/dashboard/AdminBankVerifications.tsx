@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { RevealAccountNumber } from "./RevealAccountNumber";
 import { Loader2, ShieldCheck, ShieldAlert, Landmark, User, Phone, Store, MapPin, AlertCircle } from "lucide-react";
 
 interface BankRow {
@@ -196,7 +197,7 @@ export function AdminBankVerifications({ onCountChange }: Props) {
                   <span className="text-zinc-500 text-xs">Holder</span>
                   <span className="font-medium text-zinc-900">{r.account_holder_name ?? "Not added"}</span>
                   <span className="text-zinc-500 text-xs">Account</span>
-                  <span className="font-mono text-zinc-900 tabular-nums select-all">{r.account_number ?? "Not added"}</span>
+                  <span className="text-zinc-900"><RevealAccountNumber shopId={r.shop_id} masked={r.account_number} /></span>
                   <span className="text-zinc-500 text-xs">IFSC</span>
                   <span className="font-mono text-zinc-900 tracking-wider select-all">{r.ifsc_code ?? "Not added"}</span>
                   {r.bank_name && (

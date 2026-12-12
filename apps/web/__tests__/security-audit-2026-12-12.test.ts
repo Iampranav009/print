@@ -478,4 +478,25 @@ describe("2026-12-12 security audit fixes", () => {
     );
     expect(res.status).not.toBe(401);
   });
+
+  it("M4: admin payout list masks account numbers; full number only via the per-shop reveal", async () => {
+    state.tables.payout_requests = [
+      { id: "55555555-5555-5555-5555-555555555555", shop_id: SHOP_ID, amount_paise: 500, status: "pending", created_at: "2026-12-12T00:00:00Z" },
+    ];
+    const payouts = await import("@/app/api/admin/payouts/route");
+    const listRes = await payouts.GET(new NextRequest("http://localhost/api/admin/payouts"));
+    expect(listRes.status).toBe(200);
+    expect(listRes.headers.get("cache-control")).toBe("private, no-store");
+    const listText = await listRes.text();
+    expect(listText).not.toContain("91987654321099");
+    expect(JSON.parse(listText).requests[0].bank.account_number).toBe("••••1099");
+
+    const bank = await import("@/app/api/admin/vendors/bank/route");
+    const revealRes = await bank.GET(new NextRequest(`http://localhost/api/admin/vendors/bank?shopId=${SHOP_ID}&reveal=1`));
+    expect(revealRes.status).toBe(200);
+    expect(revealRes.headers.get("cache-control")).toBe("private, no-store");
+    const revealed = await revealRes.json();
+    expect(revealed.bank.account_number).toBe("91987654321099");
+    expect(revealed.bank.pan).toBe("••••••234F");
+  });
 });

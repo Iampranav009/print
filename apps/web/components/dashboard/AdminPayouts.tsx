@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { RevealAccountNumber } from "./RevealAccountNumber";
 import { Loader2, CheckCircle2, XCircle, Wallet, Clock, AlertCircle } from "lucide-react";
 
 type Status = "pending" | "approved" | "rejected" | "paid";
@@ -192,7 +193,7 @@ export function AdminPayouts({ onCountChange }: Props) {
                         </span>
                       )}
                       <span>
-                        <span className="text-zinc-500">A/C:</span> {r.bank.account_number ? `****${r.bank.account_number.slice(-4)}` : "Not added (UPI only)"}
+                        <span className="text-zinc-500">A/C:</span> {r.bank.account_number ? <RevealAccountNumber shopId={r.shop_id} masked={r.bank.account_number} /> : "Not added (UPI only)"}
                       </span>
                       <span>
                         <span className="text-zinc-500">IFSC:</span> {r.bank.ifsc_code}

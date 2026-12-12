@@ -8,6 +8,11 @@ import { getSupabase } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
 import { isValidUuid, safeParseJson } from "@/lib/upload-security";
 
+function maskAccount<T extends { account_number?: string | null }>(b: T | null): T | null {
+  if (!b?.account_number) return b;
+  return { ...b, account_number: `••••${String(b.account_number).slice(-4)}` };
+}
+
 export async function GET(req: NextRequest) {
   const gate = await requireAdmin();
   if (gate.error) return Response.json({ error: gate.error }, { status: gate.status });
@@ -45,7 +50,7 @@ export async function GET(req: NextRequest) {
           .from("vendor_bank_details")
           .select("shop_id, account_holder_name, account_number, ifsc_code, bank_name, upi_id, verified")
           .in("shop_id", shopIds)
-      : Promise.resolve({ data: [] as { shop_id: string }[] }),
+      : Promise.resolve({ data: [] as { shop_id: string; account_number?: string | null }[] }),
   ]);
 
   const shopMap = new Map((shops ?? []).map((s) => [s.id, s]));
@@ -54,10 +59,11 @@ export async function GET(req: NextRequest) {
   const enriched = (requests ?? []).map((r) => ({
     ...r,
     shop: shopMap.get(r.shop_id as string) ?? null,
-    bank: bankMap.get(r.shop_id as string) ?? null,
+    bank: maskAccount(bankMap.get(r.shop_id as string) ?? null),
   }));
 
-  return Response.json({ requests: enriched });
+  // Full numbers only via the per-vendor reveal (GET /api/admin/vendors/bank?shopId=…&reveal=1).
+  return Response.json({ requests: enriched }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 interface PatchBody {
