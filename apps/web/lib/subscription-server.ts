@@ -67,22 +67,23 @@ export async function buildAdminRows(
   now: Date = new Date()
 ): Promise<AdminSubscriptionRow[]> {
   const ownerIds = Array.from(new Set(shops.map((s) => s.owner_id)));
-  const { data: profiles } = ownerIds.length
-    ? await supabase.from("vendor_profiles").select("user_id, full_name, phone").in("user_id", ownerIds)
-    : { data: [] as { user_id: string; full_name: string; phone: string }[] };
+  // Profiles and per-shop usage counts are independent: fetch them together.
+  const [{ data: profiles }, usage] = await Promise.all([
+    ownerIds.length
+      ? supabase.from("vendor_profiles").select("user_id, full_name, phone").in("user_id", ownerIds)
+      : Promise.resolve({ data: [] as { user_id: string; full_name: string; phone: string }[] }),
+    Promise.all(shops.map((s) => countUsage(supabase, s.id, getEntitlement(s, now).usageSince).catch(() => 0))),
+  ]);
   const byOwner = new Map((profiles ?? []).map((p) => [p.user_id, p]));
-  return Promise.all(
-    shops.map(async (s) => {
-      const used = await countUsage(supabase, s.id, getEntitlement(s, now).usageSince).catch(() => 0);
-      const profile = byOwner.get(s.owner_id);
-      return {
-        ...buildSummary(s.id, s, used, now),
-        shop_name: s.name,
-        owner_name: profile?.full_name ?? null,
-        phone: s.contact_phone || profile?.phone || null,
-        email: s.contact_email || null,
-        created_at: s.created_at,
-      };
-    })
-  );
+  return shops.map((s, i) => {
+    const profile = byOwner.get(s.owner_id);
+    return {
+      ...buildSummary(s.id, s, usage[i], now),
+      shop_name: s.name,
+      owner_name: profile?.full_name ?? null,
+      phone: s.contact_phone || profile?.phone || null,
+      email: s.contact_email || null,
+      created_at: s.created_at,
+    };
+  });
 }
