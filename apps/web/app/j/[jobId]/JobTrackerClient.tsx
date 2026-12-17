@@ -50,6 +50,7 @@ interface Job {
   queueAhead: number;
   estimatedWaitMinutes: number;
   refundStatus: string | null;
+  printerConnected?: boolean;
 }
 
 const TERMINAL: JobStatus[] = [
@@ -282,7 +283,26 @@ export function JobTrackerClient({ jobId }: { jobId: string }) {
     );
   }
 
-  const cfg = getStatusConfig(job!.status, job!.payment_method);
+  const baseCfg = getStatusConfig(job!.status, job!.payment_method);
+  const isCash = job!.payment_method === "cash";
+  const waitingToPrint = job!.status === "dispatched" || job!.status === "awaiting_release";
+  // Only promise "starting" when the shop's printer is actually connected and nobody is ahead.
+  const cfg = !waitingToPrint ? baseCfg
+    : job!.printerConnected === false ? {
+        ...baseCfg,
+        icon: <WifiOff className="w-10 h-10 text-amber-500" />,
+        headline: "Waiting for the shop's printer",
+        sub: isCash
+          ? "The printer isn't connected right now. If it doesn't reconnect soon, ask the shop for your money back."
+          : "The printer isn't connected right now. If it doesn't reconnect within a few minutes, your payment is refunded automatically.",
+        color: "amber",
+      }
+    : job!.queueAhead === 0 ? {
+        ...baseCfg,
+        headline: "Starting your print",
+        sub: `${isCash ? "Cash received" : "Payment confirmed"}. Sending it to the printer now.`,
+      }
+    : baseCfg;
   const isTerminal = TERMINAL.includes(job!.status);
   const isPrinted =
     job!.status === "printed" ||
@@ -343,7 +363,9 @@ export function JobTrackerClient({ jobId }: { jobId: string }) {
           >
             <Clock className="w-5 h-5 flex-shrink-0" />
             <span>
-              Taking longer than usual — the shop may be busy. Your printout will be ready soon.
+              {isCash
+                ? "Taking longer than usual. The shop can see your print; ask them if it doesn't start soon."
+                : "Taking longer than usual. The shop can see your print. If it doesn't print, your payment is refunded automatically."}
             </span>
           </div>
         )}

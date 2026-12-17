@@ -3,6 +3,7 @@ import { authorizeJobAccess } from "@/lib/jobs";
 import { NextRequest } from "next/server";
 import { fetchRefund, refundIdForOrder } from "@/lib/cashfree";
 import { scheduleCleanup } from "@/lib/retention";
+import { PRINTER_HEALTH_COLUMNS, printerProblem } from "@/lib/printer-online";
 
 export async function GET(
   _req: NextRequest,
@@ -31,7 +32,7 @@ export async function GET(
   void _onlineEnabled;
   void _userId;
 
-  const [{ data: ahead }, { data: payment }] = await Promise.all([
+  const [{ data: ahead }, { data: payment }, { data: printer }] = await Promise.all([
     supabase.from("print_jobs")
       .select("id, status, created_at, updated_at")
       .eq("shop_id", job.shop_id)
@@ -42,7 +43,15 @@ export async function GET(
       .select("refund_id, refund_status, razorpay_payment_id")
       .eq("print_job_id", id)
       .maybeSingle(),
+    supabase.from("printers")
+      .select(PRINTER_HEALTH_COLUMNS)
+      .eq("shop_id", job.shop_id)
+      .order("id", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
   ]);
+  // Lets the tracker say "waiting for the printer" instead of promising the print is starting.
+  const printerConnected = printerProblem(printer, !!_virtualMode) !== "disconnected";
   const ordered = [...(ahead ?? [])].sort((a, b) =>
     Number(b.status === "printing") - Number(a.status === "printing") ||
     new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime()
@@ -91,6 +100,6 @@ export async function GET(
   }
   return Response.json({
     job: { ...job, queueAhead: place >= 0 ? place : 0, estimatedWaitMinutes: place > 0 ? Math.max(1, Math.ceil(place * 1.5)) : 0,
-      refundStatus, refundId },
+      refundStatus, refundId, printerConnected },
   }, { headers: { "Cache-Control": "no-store" } });
 }

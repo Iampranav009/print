@@ -1,5 +1,6 @@
 import { vendorShopId } from "@/lib/vendor-shop";
 import { getSupabase } from "@/lib/supabase";
+import { HEARTBEAT_WINDOW_MS } from "@/lib/printer-online";
 
 const ACTIVE_STATUSES = ["dispatched", "awaiting_release", "released", "printing"];
 const STALE_DISPATCH_MS = 2 * 60 * 1000;
@@ -38,7 +39,7 @@ export async function GET() {
 
   const now = Date.now();
   const lastHeartbeat = agent?.last_heartbeat ? new Date(agent.last_heartbeat).getTime() : 0;
-  const agentOnline = agent?.status === "online" && now - lastHeartbeat < 90_000;
+  const agentOnline = agent?.status === "online" && now - lastHeartbeat < HEARTBEAT_WINDOW_MS;
   const printerOnline = agentOnline && printer?.online === true;
 
   return Response.json({
