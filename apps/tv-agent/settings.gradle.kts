@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "himmer-tv-agent"
-include(":core")
+include(":core", ":app")
