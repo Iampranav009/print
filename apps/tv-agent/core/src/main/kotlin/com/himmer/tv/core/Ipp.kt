@@ -158,7 +158,6 @@ object IppCodec {
         var lastAttr: MutableList<ByteArray>? = null
         var lastName = ""
         var lastTag = 0
-        val finished = ArrayList<IppAttribute>()
 
         fun closeGroup() {
             if (currentTag != -1) groups.add(IppGroup(currentTag, ArrayList(current)))
@@ -195,7 +194,6 @@ object IppCodec {
                 lastTag = tag
             }
         }
-        finished.clear()
         return IppMessage(code, requestId, groups, pos)
     }
 
