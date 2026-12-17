@@ -1,5 +1,5 @@
 const CACHE = "printbuddy-pages-v3";
-const STATIC = "printbuddy-static-v4";
+const STATIC = "printbuddy-static-v5";
 const SHARE_DB = "printbuddy-share-target";
 const SHARE_STORE = "pending";
 const SHARE_KEY = "latest";
