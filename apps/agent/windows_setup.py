@@ -79,7 +79,7 @@ def install_app() -> Path:
             shutil.copy2(sys.executable, destination)
         except PermissionError:
             stop_running_agent()
-            for _ in range(10):  # Windows can take a moment to release the exe after the kill.
+            for _ in range(30):  # Windows (and antivirus scans) can take several seconds to release the exe.
                 time.sleep(0.5)
                 try:
                     shutil.copy2(sys.executable, destination)
@@ -87,7 +87,15 @@ def install_app() -> Path:
                 except PermissionError:
                     continue
             else:
-                raise RuntimeError("HIMMER is still open. Quit it from the Windows tray, then reopen this installer.") from None
+                # We stopped the running app above; never leave the shop with nothing collecting paid jobs.
+                try:
+                    start_installed()
+                except Exception:
+                    pass
+                raise RuntimeError(
+                    "Could not update HIMMER, so the current version was restarted and keeps printing. "
+                    "Restart this computer, then run this installer again."
+                ) from None
     ensure_print_support()
     return destination
 

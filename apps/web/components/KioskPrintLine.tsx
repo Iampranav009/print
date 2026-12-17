@@ -133,8 +133,10 @@ function Tray({ job, progress, big }: { job: KioskJob; progress: number; big: bo
   );
 }
 
+const STARTING_TOO_LONG_MS = 60_000;
+
 function statusText(job: KioskJob, position: number, printerOffline: boolean) {
-  if (position > 0) return { title: `#${position + 1} in line`, sub: "Waiting for the printer" };
+  if (position > 0) return { title: `#${position + 1} in line`, sub: "Prints after the ones above" };
   if (printerOffline && job.status !== "printing" && job.status !== "printed" && job.status !== "awaiting_release") {
     return {
       title: "Printer not connected",
@@ -149,7 +151,11 @@ function statusText(job: KioskJob, position: number, printerOffline: boolean) {
     case "printed":
       return { title: "Ready to collect", sub: "Take your prints from the tray" };
     default:
-      return { title: "Up next", sub: "Getting the printer ready" };
+      // First in line and the printer is connected: it should start within seconds.
+      if (job.updated_at && Date.now() - new Date(job.updated_at).getTime() > STARTING_TOO_LONG_MS) {
+        return { title: "Taking longer than usual", sub: "The shop can see this. If it doesn't print, you're refunded automatically." };
+      }
+      return { title: "Starting your print", sub: "Sending it to the printer" };
   }
 }
 

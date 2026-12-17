@@ -4,6 +4,7 @@ import { getSupabase } from "@/lib/supabase";
 import { broadcastToKiosk } from "@/lib/kiosk-broadcast";
 import { refundFailedJob } from "@/lib/refunds";
 import { isValidUuid, safeParseJson } from "@/lib/upload-security";
+import { HEARTBEAT_WINDOW_MS } from "@/lib/printer-online";
 
 const RETRYABLE = new Set(["dispatched", "awaiting_release", "released", "printing"]);
 const PRINTING_RETRY_AFTER_MS = 10 * 60 * 1000;
@@ -76,6 +77,22 @@ export async function POST(
     return Response.json({ ok: true, status: refundStatus === "processed" ? "refunded" : "print_failed", refundStatus }, {
       headers: { "Cache-Control": "private, no-store, max-age=0" },
     });
+  }
+
+  // Re-sending only helps if the HIMMER app is running to collect it; say so instead of claiming it was sent.
+  const { data: agent } = await supabase
+    .from("agents")
+    .select("status, last_heartbeat")
+    .eq("shop_id", shopId)
+    .order("last_heartbeat", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const lastHeartbeat = agent?.last_heartbeat ? new Date(agent.last_heartbeat).getTime() : 0;
+  if (agent?.status !== "online" || Date.now() - lastHeartbeat >= HEARTBEAT_WINDOW_MS) {
+    return Response.json(
+      { error: "Not sent: the HIMMER app isn't running on your shop computer. Open HIMMER there and this print starts automatically." },
+      { status: 409 }
+    );
   }
 
   const requestedAt = new Date().toISOString();

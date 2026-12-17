@@ -79,7 +79,7 @@ export function VendorPrintQueue({ onCount }: { onCount?: (count: number) => voi
       if (!response.ok) throw new Error(result.error || "Could not send this job to the printer.");
       setMessage(action === "fail"
         ? "Stalled job closed. The next saved print can now continue."
-        : "Print request sent. The HIMMER app will collect it on its next check.");
+        : "Sent to the HIMMER app. Printing should start within a few seconds.");
       await loadQueue();
     } catch (printError) {
       setMessage(printError instanceof Error ? printError.message : "Could not send this job to the printer.");
@@ -141,9 +141,13 @@ export function VendorPrintQueue({ onCount }: { onCount?: (count: number) => voi
                 <p className="mt-1 text-xs text-zinc-500">
                   {job.pages} page{job.pages === 1 ? "" : "s"} × {job.copies} · {job.color ? "Colour" : "B&W"} · waiting {waitingLabel(job.waiting_seconds)}
                 </p>
-                {job.needs_attention && (
+                {!connected ? (
                   <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-amber-700">
-                    <AlertTriangle className="h-3.5 w-3.5" /> Needs attention — confirm the printer is ready, then retry.
+                    <AlertTriangle className="h-3.5 w-3.5" /> Waiting for the HIMMER app — open it on your shop computer and this prints automatically.
+                  </p>
+                ) : job.needs_attention && (
+                  <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-amber-700">
+                    <AlertTriangle className="h-3.5 w-3.5" /> Not printed yet — check the printer has paper and is switched on, then retry.
                   </p>
                 )}
               </div>
@@ -152,7 +156,7 @@ export function VendorPrintQueue({ onCount }: { onCount?: (count: number) => voi
                 <button
                   type="button"
                   onClick={() => actOnJob(job, "retry")}
-                  disabled={workingId === job.id || (!connected && !job.needs_attention)}
+                  disabled={workingId === job.id || !connected}
                   className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Printer className="h-4 w-4" />

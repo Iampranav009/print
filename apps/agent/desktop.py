@@ -340,7 +340,8 @@ class HimmerWindow:
                     response = requests.post(
                         f"{self.settings['PRINTBUDDY_API_BASE']}/api/agent/heartbeat",
                         headers={"Authorization": f"Bearer {self.settings['AGENT_TOKEN']}"},
-                        json={"discoveredPrinters": printers}, timeout=10)
+                        # setupPreview: this window never prints, so it must not mark the shop as connected.
+                        json={"discoveredPrinters": printers, "setupPreview": True}, timeout=10)
                     response.raise_for_status()
                     self.events.put(("connection", {**response.json(), "connected": True}))
             except Exception:

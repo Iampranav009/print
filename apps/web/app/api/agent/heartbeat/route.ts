@@ -34,6 +34,7 @@ export async function POST(req: NextRequest) {
     discoveryError?: boolean;
     agentVersion?: unknown;
     agentVariant?: unknown;
+    setupPreview?: unknown;
   };
   try {
     const parsed = await req.json();
@@ -85,8 +86,11 @@ export async function POST(req: NextRequest) {
     persistedStatus = readyFromDiscovery ? "online" : "offline";
   }
   const printerOnline = persistedStatus === "online";
+  // The installer window pings with the shop token only to show what it can see. It never fetches
+  // or prints jobs, so it must not mark the shop's computer or printer as connected.
+  const setupPreview = body.setupPreview === true;
 
-  const { error: agentUpdateError } = await supabase
+  const { error: agentUpdateError } = setupPreview ? { error: null } : await supabase
     .from("agents")
     .update({ last_heartbeat: now, status: "online" })
     .eq("id", agent.agentId);
@@ -103,7 +107,7 @@ export async function POST(req: NextRequest) {
     if (versionError) console.warn("[agent/heartbeat] could not save app version:", versionError.message);
   }
 
-  if (printer?.id) {
+  if (printer?.id && !setupPreview) {
     const { error: printerUpdateError } = await supabase
       .from("printers")
       .update({
