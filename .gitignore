@@ -28,3 +28,6 @@ output/
 
 # PyInstaller work folder when run from apps/agent directly
 apps/agent/build/
+
+# Local competition material, not part of the app
+/Avishkar/
